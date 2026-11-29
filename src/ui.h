@@ -107,6 +107,15 @@ void uiSend(const char *text);
 /* Same, without passing <<...>> events to a running script (script output). */
 void uiSendText(const char *text);
 
+/* data as it is (no glyphs / colour handling) to ui if it is still the active
+ * UI, between whole messages. text: a serial port gets '\n' as "\r\n".
+ * ESP_ERR_INVALID_STATE if ui is no longer active. (LCD mirror frames.) */
+esp_err_t uiSendRaw(uiIf_t ui, const uint8_t *data, size_t len, bool text);
+
+/* Text first (LCD mirror): wait while text waits to be sent or was sent in the
+ * last gapMs (a multi-line reply finishes), at most maxMs. */
+void uiTextQuiet(int gapMs, int maxMs);
+
 /* Colour codes allowed on interface ifc (NV <if>.ansi.ui); uiSendText() strips
  * them when not. */
 bool uiAnsi(uiIf_t ifc);

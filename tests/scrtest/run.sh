@@ -9,7 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 src="$here/../../src"
 out=${TMPDIR:-/tmp}/scrtest
 gcc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g -O1 -I"$src" \
-	"$here/host.c" "$src/scr_load.c" "$src/scr_eval.c" "$src/scr_exec.c" "$src/ansi.c" -lm -o "$out"
+	"$here/host.c" "$src/scr_load.c" "$src/scr_eval.c" "$src/scr_exec.c" "$src/ansi.c" "$src/timer.c" -lm -o "$out"
 cd "$here"			# paths in .opt files are relative to tests/scrtest
 pass=0
 fail=0
@@ -73,6 +73,44 @@ if cmp -s "$here/card/sys_check.got" "$here/card/sys_check.out"; then
 else
 	fail=$((fail + 1))
 	echo "FAIL sys_check (diff card/sys_check.out card/sys_check.got)"
+fi
+# glyph.c + ansi.c text functions on the PC (tests/glyphtest, stub ESP headers),
+# in a copy of the card's sys/graphics.cfg and img/ plus the test images.
+g="$here/../glyphtest"
+tmp=$(mktemp -d)
+cp "$src/glyph.c" "$tmp/"			# so its "sd.h" etc. come from stub/, not src/
+gcc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g -O1 -I"$g/stub" -I"$src" \
+	"$g/glyphtest.c" "$tmp/glyph.c" "$src/ansi.c" -o "$out-glyph"
+rm "$tmp/glyph.c"
+mkdir -p "$tmp/card/sys" "$tmp/card/images"
+cp "$here/../../sd/sys/graphics.cfg" "$g/sys/"*.cfg "$tmp/card/sys/"
+cp "$here/../../sd/images/"*.gfx "$g/img/"*.gfx "$tmp/card/images/"
+(cd "$tmp" && "$out-glyph") > "$g/glyphtest.got" 2>&1 || true
+rm -rf "$tmp"
+if [ "$1" = "-update" ]; then
+	cp "$g/glyphtest.got" "$g/glyphtest.out"
+fi
+if cmp -s "$g/glyphtest.got" "$g/glyphtest.out"; then
+	pass=$((pass + 1))
+	rm -f "$g/glyphtest.got"
+else
+	fail=$((fail + 1))
+	echo "FAIL glyphtest (diff ../glyphtest/glyphtest.out ../glyphtest/glyphtest.got)"
+fi
+# cmd.c HELP on the PC (tests/helptest): groups, order, colours, errors
+h="$here/../helptest"
+gcc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g -O1 -I"$h/stub" -I"$src" \
+	"$h/helptest.c" "$src/cmd.c" -o "$out-help"
+"$out-help" > "$h/helptest.got" 2>&1 || true
+if [ "$1" = "-update" ]; then
+	cp "$h/helptest.got" "$h/helptest.out"
+fi
+if cmp -s "$h/helptest.got" "$h/helptest.out"; then
+	pass=$((pass + 1))
+	rm -f "$h/helptest.got"
+else
+	fail=$((fail + 1))
+	echo "FAIL helptest (diff ../helptest/helptest.out ../helptest/helptest.got)"
 fi
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

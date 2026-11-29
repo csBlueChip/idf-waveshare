@@ -1,0 +1,53 @@
+bad group: 1
+$ HELP
+<ily>SYSTEM <ip>: <ilg>HELP INFO<ip>
+<ily>CONSOLE <ip>: <ilg>UI<ip>
+<ily>OUTPUT <ip>: <ilg>PRINT<ip>
+<ily>FILE <ip>: <ilg>FCAT<ip>
+<ily>SCREEN <ip>: <ilg><ip>
+<ily>DRAW <ip>: <ilg>NOSEP<ip>
+<ily>TEXTBOX <ip>: <ilg><ip>
+<ily>SENSORS <ip>: <ilg>IMU<ip>
+<ily>HARDWARE <ip>: <ilg>BTN LED<ip>
+<ily>SCRIPTS <ip>: <ilg><ip>
+OK
+$ help hardware
+<ilg>BTN<ip> - global timings and active buttons
+<ilg>BTN <ilm>n <ilc>SET <ilm>deb|long|dbl|rpt ms<ip> - one button's timing
+<ilg>BTN <ilm>n s l d [TACT|TOUCH]<ip> - enable button n
+<ilg>LED <ilm>colour<ip> - set LED colour (r,g,b or RRGGBB)
+OK
+$ HELP btn
+<ilg>BTN<ip> - global timings and active buttons
+<ilg>BTN <ilm>n <ilc>SET <ilm>deb|long|dbl|rpt ms<ip> - one button's timing
+<ilg>BTN <ilm>n s l d [TACT|TOUCH]<ip> - enable button n
+OK
+$ HELP Sensors
+<ilg>IMU <ilc>REC <ilm>ms name|* [-f]<ip> - record to /imu/name.csv
+<ilg>IMU <ilc>SIGMO <ilm>ms [REPEAT]<ip> - significant motion
+OK
+$ HELP ui
+<ilg>UI <ilc>BLE|TELNET|WEB|UART|USB|MSC <ilm>DEFAULT<ip> - switch, and make it the boot default
+OK
+$ HELP fcat
+<ilg>FCAT <ilm>file [start [count]] [>DEBUG]<ip> - show a data file
+OK
+$ HELP print
+<ilg>PRINT <ilm>text<ip> - reply text (\n \\ \# \$ \gX, colour \i.. \p..)
+OK
+$ HELP help
+<ilg>HELP<ip> - list groups
+<ilg>HELP <ilm>group<ip> - that group's commands
+<ilg>HELP <ilm>command<ip> - that command's forms
+OK
+$ HELP nosep
+<ilg>NOSEP <ilm>x y<ip>
+OK
+$ HELP nonsense
+ERR no command or group nonsense
+$ HELP a b
+ERR usage: HELP | HELP group | HELP command
+$ LED
+ERR usage: LED colour
+$ MANY
+ERR usage: see HELP MANY

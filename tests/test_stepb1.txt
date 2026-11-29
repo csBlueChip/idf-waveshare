@@ -19,7 +19,7 @@ A1  * Power-cycle the device; watch the screen.
     = Boot square, then the Wait screen of the sys.ui interface. Nothing
       connectable before the Wait screen appears.
 A2  * Connect the client.
-    = <<UI CONNECT>> is the first line the client receives, then the
+    = <<UI CONNECT fw:x.y.z>> is the first line the client receives, then the
       splash screen.
 
 
@@ -92,7 +92,7 @@ C13 > EVENTS IMU 0
     = OK
 C14 > REBOOT   (web UI)
     = OK, then at once: [disconnected - device rebooting]; the page
-      reconnects by itself once Wi-Fi is back: <<UI CONNECT>>
+      reconnects by itself once Wi-Fi is back: <<UI CONNECT fw:x.y.z>>
 C15 > EVENTS
     = BTN:1 IMU:1 UI:1 SYS:1 SCRIPT:1      (filter is this boot only)
       OK
@@ -178,7 +178,7 @@ E9  * Remove the SD card (device running).
     = ERR no SD card
 E10 * Re-insert the card. (E11 mounts it again: no command needed)
 E11 > FDIR
-    = log1.txt                              32 rw
+    = rw    32 log1.txt
       1 file
       OK
 E12 > FCAT log1.txt
@@ -257,7 +257,7 @@ H. UI SWITCH AND UI EVENTS
 H1  > UI TELNET      (from WEB)
     = SSID/PWD/IP/PORT reply, OK; device switches to TELNET (Wait screen)
 H2  * Connect with telnet.
-    = <<UI CONNECT>>
+    = <<UI CONNECT fw:x.y.z>>
 H3  > NV SET wifi.maxconn 2   then REBOOT, reconnect telnet
     * Join the device's Wi-Fi with a second device (phone).
     = <<UI LINK UP>> on the telnet client
@@ -296,7 +296,7 @@ J3  * Unplug the device's power (or press RESET).
     = within ~6 s: [disconnected - no reply], input shows
       "disconnected - reconnecting..."
 J4  * Power the device again; rejoin its Wi-Fi if the PC doesn't.
-    = page reconnects by itself: <<UI CONNECT>>
+    = page reconnects by itself: <<UI CONNECT fw:x.y.z>>
 J5  > FILES
     = [disconnected] at once (FILES stops the web UI); after the
       eject / 30 s restart the page reconnects by itself

@@ -6,9 +6,9 @@
 
 /*
  * Command parser - transport independent.
- *   - '#' starts a comment to end of line ("\#" is not a comment; it is passed
- *     on for the command, e.g. TEXT prints '#'). Blank/comment-only lines are
- *     ignored silently.
+ *   - '#' starts a comment to end of line ("\#" or a '#' inside quotes is not
+ *     a comment; it is passed on for the command, e.g. TEXT prints '#').
+ *     Blank/comment-only lines are ignored silently.
  *   - Line is split on spaces/tabs.
  *   - Command names are case-insensitive.
  *   - Handlers receive only the arguments (argv[0] = first arg, not the name).
@@ -25,11 +25,24 @@ typedef void (*cmdReply_t)(const char *text);
 
 typedef const char *(*cmdHandler_t)(int argc, char *argv[], cmdReply_t reply);
 
+/* HELP groups, in HELP order. A new group: an entry here and its name in
+ * s_groupNames (cmd.c), same place. */
+typedef enum {
+	CMD_G_SYSTEM, CMD_G_CONSOLE, CMD_G_OUTPUT, CMD_G_FILE, CMD_G_SCREEN,
+	CMD_G_DRAW, CMD_G_TEXTBOX, CMD_G_SENSORS, CMD_G_HARDWARE, CMD_G_SCRIPTS,
+	CMD_GROUPS
+} cmdGroup_t;
+
 /* Clear registry and register built-in commands (HELP). */
 esp_err_t cmdInit(void);
 
-/* Register a command. help = usage line shown by HELP, e.g. "LED colour  set LED colour". */
-esp_err_t cmdRegister(const char *name, int minArgs, int maxArgs,
+/* Register a command in a HELP group. help = one line per form, '\n'
+ * between them, each "form - what it does", e.g.
+ *   "LED colour - set LED colour (r,g,b or RRGGBB)"
+ *   "STOP - stop the script\nSTOP NOW - stop, and cut a long command short"
+ * HELP colours the form: the command, the first keyword after it (capitals
+ * and '|' only, not in [ ]), the other arguments; the text after " - ". */
+esp_err_t cmdRegister(const char *name, cmdGroup_t group, int minArgs, int maxArgs,
                       cmdHandler_t handler, const char *help);
 
 /* Raw handler: receives the rest of the line after the command name and ONE
@@ -38,7 +51,7 @@ esp_err_t cmdRegister(const char *name, int minArgs, int maxArgs,
 typedef const char *(*cmdRawHandler_t)(const char *args, cmdReply_t reply);
 
 /* Register a raw command (no tokenising, e.g. TEXT). */
-esp_err_t cmdRegisterRaw(const char *name, cmdRawHandler_t handler, const char *help);
+esp_err_t cmdRegisterRaw(const char *name, cmdGroup_t group, cmdRawHandler_t handler, const char *help);
 
 /* Optional function run after every executed command (e.g. screen update). */
 typedef void (*cmdPostHook_t)(void);

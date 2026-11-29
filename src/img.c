@@ -53,7 +53,8 @@ static esp_err_t   imgShotWrite(FILE *f);
 
 esp_err_t imgInit(void)
 {
-	return cmdRegister("IMG", 0, 3, imgCmd, "IMG [name|n [x y]]  list / draw PNG");
+	return cmdRegister("IMG", CMD_G_SCREEN, 0, 3, imgCmd, "IMG - list the first 20 PNGs\n"
+	                                                      "IMG name|n [x y] - draw a PNG (default 0,0)");
 }
 
 esp_err_t imgShowPng(const char *path, int x, int y)

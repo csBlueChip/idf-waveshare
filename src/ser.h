@@ -39,8 +39,12 @@ void serUartPins(int *tx, int *rx);
 
 /* Write len bytes; with crlf, every '\n' goes out as "\r\n". The whole call is
  * one block on that port (calls from other tasks never land in the middle).
- * Bytes for an unplugged USB port are dropped. */
-void serWrite(serPort_t port, const char *data, size_t len, bool crlf);
+ * Bytes for an unplugged / stalled USB port are dropped: false (the rest of
+ * this write was not sent). */
+bool serWrite(serPort_t port, const char *data, size_t len, bool crlf);
+
+/* A host is attached (USB: it polls the port; UART: always true). */
+bool serHostConnected(serPort_t port);
 
 /* UART speed (UART UI: NV uart.baud; otherwise SER_LOG_BAUD). */
 esp_err_t serSetBaud(uint32_t baud);

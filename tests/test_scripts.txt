@@ -181,7 +181,7 @@ K1  * put files.s in SD:/scripts/ with:
     > RUN files
     = "[ab] pos=4 stat=6:rw", "hi=42", <<SCRIPT files END>>
 K2  > FDIR
-    = notes.txt                              6 rw  ... OK
+    = rw     6 notes.txt  ... OK (rw green, size blue, name green)
 K3  > FCAT notes.txt 2 1
     = cd, OK
 K4  > FSTAT notes.txt

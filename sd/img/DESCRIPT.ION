@@ -1,0 +1,3 @@
+. text images for GFX SHOW (name.gfx: [txt|gfx|utf8|name] ... [/name] sections)
+demo.gfx sample: GFX SHOW demo lists its sections
+DESCRIPT.ION file descriptions for this folder

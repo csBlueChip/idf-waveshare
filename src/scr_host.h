@@ -55,8 +55,8 @@ bool scrHostSleep(int ms);
 int scrHostEvent(int mask, char *out, size_t n, int ms);
 int scrHostEventsDropped(void);
 
-/* TIMER n ms (0 = off); all timers stop with scrHostTimer(0, 0). */
-void scrHostTimer(int n, int ms);
+/* The script ended: all its timers are cleared (TIMER is a command: timer.h). */
+void scrHostTimersClear(void);
 
 /* Next console line for INPUT. 1 = line, 0 = time-out, -1 = no client
  * (host queues UI DISCONNECT), -2 = stopped. */

@@ -252,10 +252,87 @@ static bool doReturn(scrVal_t val)
 	return true;
 }
 
+/* GFX SHOW file name (two words after SHOW): an image to print. */
+static bool gfxShow(const char *t)
+{
+	if (!scrWordIs(t, "GFX")) {
+		return false;
+	}
+	t = scrSkip(t + 3);
+	if (!scrWordIs(t, "SHOW")) {
+		return false;
+	}
+	int words = 0;
+	for (t = scrSkip(t + 4); *t; t = scrSkip(t)) {
+		words++;
+		while (*t && *t != ' ' && *t != '\t') {
+			t++;
+		}
+	}
+	return words == 2;
+}
+
+/* ================= PRINT ================= */
+
+/* PRINT / PRINTG / DEBUG text t (unquoted). expand: $ substitution and escapes
+ * (PRINTG: code characters always become glyphs). nl: line end (not DEBUG:
+ * the console adds it). */
+static void printText(int kind, const char *t, bool expand, bool nl)
+{
+	char *o;
+	if (expand) {
+		t = scrSubst(t, SUB_TEXT, 0);
+	}
+	if (kind == K_PRINTG) {
+		size_t      cap = strlen(t) * 4 + 1;	/* colour escapes grow */
+		const char *e;
+		o = scrArena(cap);
+		if ((e = ansiPrintg(t, o, cap, expand)) != NULL) {
+			scrFail("%s", e);
+		}
+	} else if (expand) {
+		o = scrUnescape(t);
+	} else {
+		o = scrArenaStr(t, strlen(t));
+	}
+	if (kind != K_DEBUG && nl) {
+		int   l  = strlen(o);
+		char *pl = scrArena(l + 2);
+		memcpy(pl, o, l);
+		pl[l]     = '\n';
+		pl[l + 1] = '\0';
+		o = pl;
+	}
+	size_t fl = ansiFrame(o, scr.ink, scr.paper, NULL, 0);	/* INK / PAPER, line ends */
+	char  *fo = scrArena(fl + 1);
+	ansiFrame(o, scr.ink, scr.paper, fo, fl + 1);
+	if (kind != K_DEBUG) {
+		scrHostPrint(fo);
+	} else {
+		scrHostDebug(fo);
+	}
+}
+
+/* Heredoc a = "<<[-][\"]WORD[\"]\nline\n...": each line printed, scratch
+ * memory reused per line. <<"WORD": literal lines. */
+static void hereDoc(const scrStmt_t *s, const char *a)
+{
+	const char *p      = a + 2 + (a[2] == '-');
+	bool        expand = (*p != '"');
+	for (const char *b = strchr(a, '\n') + 1; *b;) {
+		size_t l    = strcspn(b, "\n");
+		size_t mark = scr.aUsed;
+		printText(s->kind, scrArenaStr(b, l), expand, true);
+		scr.aUsed = mark;
+		b += l + (b[l] == '\n');
+	}
+}
+
 /* ================= commands ================= */
 
 typedef struct {
 	bool  capture;			/* GET */
+	bool  print;			/* GFX SHOW file name: replies as PRINT */
 	char *buf;			/* captured text */
 	int   n, cap;
 	char  last[128];		/* last reply piece (status) */
@@ -266,6 +343,15 @@ static void cmdCb(void *ctx, const char *text)
 	cmdCtx_t *c = ctx;
 	snprintf(c->last, sizeof(c->last), "%s", text);
 	bool status = (strcmp(text, "OK\n") == 0 || strncmp(text, "ERR ", 4) == 0);
+	if (c->print && !status) {
+		size_t mark = scr.aUsed;
+		size_t fl   = ansiFrame(text, scr.ink, scr.paper, NULL, 0);
+		char  *fo   = scrArena(fl + 1);
+		ansiFrame(text, scr.ink, scr.paper, fo, fl + 1);
+		scrHostPrint(fo);
+		scr.aUsed = mark;
+		return;
+	}
 	if (c->capture) {
 		if (!status) {
 			int l = strlen(text);
@@ -425,6 +511,13 @@ static bool runCmd(const char *text, cmdCtx_t *c)
 		scrFail("line too long after substitution");
 	}
 	c->last[0] = '\0';
+	if (scrWordIs(line, "TIMER")) {			/* TIMER n ms ... (ms > 0) turns TIMER on */
+		char w[4][16];
+		int  nw = sscanf(line, "%*s %15s %15s %15s %15s", w[0], w[1], w[2], w[3]);
+		if (nw >= 2 && atoi(w[0]) > 0 && atoi(w[1]) > 0) {
+			scr.evmask |= SCR_SRC_TIMER;
+		}
+	}
 	if (!localCmd(line, c)) {
 		scrHostCmd(line, cmdCb, c);
 	}
@@ -975,6 +1068,7 @@ static long seekTag(const char *fname, const char *arg)
 	const char *sub = scrSubst(t, SUB_TEXT, 0);
 	char       *tag = scrUnescape(sub);
 	ansiStrip(tag);
+	ansiGlyphPlain(tag);
 	int tl = strlen(tag);
 	while (tl > 0 && (tag[tl - 1] == ' ' || tag[tl - 1] == '\t' || tag[tl - 1] == '\r')) {
 		tag[--tl] = '\0';
@@ -1151,6 +1245,7 @@ static void stFile(scrFrame_t *f, scrStmt_t *s)
 		const char *sub = scrSubst(t, SUB_TEXT, 0);
 		char       *o   = scrUnescape(sub);
 		ansiStrip(o);				/* files never get colour codes */
+		ansiGlyphPlain(o);			/* nor glyphs: ASCII */
 		int         l   = strlen(o);
 		const char *e   = scrHostFileWrite(fname, *pos - 1, o, l, false);
 		if (e) {
@@ -1380,6 +1475,7 @@ static void execStmt(scrFrame_t *f, scrStmt_t *s)
 	case K_CMD: {
 		cmdCtx_t c = { 0 };
 		bool     fstat = scrWordIs(s->text, "FSTAT");	/* reply goes to $.ret */
+		c.print = gfxShow(s->text);
 		if (fstat) {
 			c.capture = true;
 			c.cap     = 64;
@@ -1731,26 +1827,22 @@ static void execStmt(scrFrame_t *f, scrStmt_t *s)
 	}
 
 	case K_PRINT:
+	case K_PRINTG:
 	case K_DEBUG: {
-		const char *t   = scrUnquote(rawArg(s));
-		const char *sub = scrSubst(t, SUB_TEXT, 0);
-		char       *o   = scrUnescape(sub);
-		if (s->kind == K_PRINT) {
-			int   l = strlen(o);
-			char *pl = scrArena(l + 2);
-			memcpy(pl, o, l);
-			pl[l]     = '\n';
-			pl[l + 1] = '\0';
-			o = pl;
+		const char *a = rawArg(s);
+		if (strchr(a, '\n')) {				/* heredoc (the loader joined it) */
+			hereDoc(s, a);
+			f->pc++;
+			break;
 		}
-		size_t fl = ansiFrame(o, scr.ink, scr.paper, NULL, 0);	/* INK / PAPER, line ends */
-		char  *fo = scrArena(fl + 1);
-		ansiFrame(o, scr.ink, scr.paper, fo, fl + 1);
-		if (s->kind == K_PRINT) {
-			scrHostPrint(fo);
-		} else {
-			scrHostDebug(fo);
+		bool   nl = true;
+		size_t l  = strlen(a);
+		char   q  = *scrSkip(a);
+		if (s->kind != K_DEBUG && (q == '"' || q == '\'') && l >= 3 && a[l - 1] == '_' && a[l - 2] == q) {
+			a  = scrArenaStr(a, l - 1);		/* "text"_ : no line end */
+			nl = false;
 		}
+		printText(s->kind, scrUnquote(a), true, nl);
 		f->pc++;
 		break;
 	}
@@ -1790,27 +1882,6 @@ static void execStmt(scrFrame_t *f, scrStmt_t *s)
 		} else {
 			scrFail("usage: RNG TRNG | RNG PRNG [seed]");
 		}
-		f->pc++;
-		break;
-	}
-
-	case K_TIMER: {
-		const char *p  = s->arg;
-		int         nl = 0;
-		while (p[nl] && p[nl] != ' ' && p[nl] != '\t') {
-			nl++;
-		}
-		scrVal_t    n  = scrEvalAll(scrArenaStr(p, nl));
-		scrVal_t    ms = scrEvalAll(scrSkip(p + nl));
-		double      dn, dm;
-		if (!scrToNum(n, &dn) || dn < 1 || dn > SCR_TIMERS || dn != floor(dn) ||
-		    !scrToNum(ms, &dm) || dm < 0 || dm > 86400000) {
-			scrFail("usage: TIMER n ms (n 1..%d, ms 0 = off)", SCR_TIMERS);
-		}
-		if (dm > 0) {
-			scr.evmask |= SCR_SRC_TIMER;		/* asked for timer events */
-		}
-		scrHostTimer((int)dn, (int)dm);
 		f->pc++;
 		break;
 	}
@@ -2147,7 +2218,7 @@ static scrResult_t runLoop(void)
 
 static void cleanup(void)
 {
-	scrHostTimer(0, 0);
+	scrHostTimersClear();
 	while (scr.depth > 0) {
 		popFrame();
 	}

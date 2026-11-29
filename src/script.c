@@ -1,4 +1,5 @@
 #include "script.h"
+#include "timer.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -24,6 +25,7 @@
 #include "scr_host.h"
 #include "script_cfg.h"
 #include "alias.h"
+#include "glyph.h"
 #include "cmd.h"
 #include "nv.h"
 #include "sd.h"
@@ -70,8 +72,6 @@ static SemaphoreHandle_t s_sig;		/* "something happened" for the script task */
 static SemaphoreHandle_t s_evLock;
 static esp_timer_handle_t s_wake;	/* deadline for waits */
 static esp_timer_handle_t s_watch;	/* BOOT escape */
-static esp_timer_handle_t s_tim[SCR_TIMERS + 1];
-static int               s_timMs[SCR_TIMERS + 1];
 
 static EXT_RAM_BSS_ATTR scriptEv_t s_ev[SCR_EVQ];
 static int               s_nev, s_dropped;
@@ -97,7 +97,6 @@ static EXT_RAM_BSS_ATTR char s_usbCmd[CMD_LINE_MAX + 1];
 static void        scriptTask(void *arg);
 static void        scriptWakeCb(void *arg);
 static void        scriptWatchCb(void *arg);
-static void        scriptTimerCb(void *arg);
 static bool        scriptStart(const char *name, const char *args, const char *fn, bool load, bool system,
                                bool wait, scrResult_t *res);
 static bool        scriptExists(const char *name);
@@ -132,24 +131,23 @@ esp_err_t scriptInit(void)
 	if (esp_timer_create(&w, &s_wake) != ESP_OK || esp_timer_create(&b, &s_watch) != ESP_OK) {
 		return ESP_ERR_NO_MEM;
 	}
-	for (int i = 1; i <= SCR_TIMERS; i++) {
-		esp_timer_create_args_t t = { .callback = scriptTimerCb, .arg = (void *)(intptr_t)i, .name = "scrtim" };
-		if (esp_timer_create(&t, &s_tim[i]) != ESP_OK) {
-			return ESP_ERR_NO_MEM;
-		}
-	}
 
-	esp_err_t err = cmdRegisterRaw("RUN", scriptCmdRun, "RUN [name [args]]  list / start a script");
-	if (err == ESP_OK) err = cmdRegisterRaw("LOAD", scriptCmdLoad, "LOAD name [args]  load, pause at the first line");
-	if (err == ESP_OK) err = cmdRegisterRaw("CALL", scriptCmdCall, "CALL file.fn [args]  run one function of file.s");
-	if (err == ESP_OK) err = cmdRegister("STOP", 0, 1, scriptCmdStop, "STOP [NOW]  stop the script");
-	if (err == ESP_OK) err = cmdRegister("PAUSE", 0, 0, scriptCmdPause, "PAUSE  pause the script");
-	if (err == ESP_OK) err = cmdRegister("CONT", 0, 0, scriptCmdCont, "CONT  resume a paused script");
-	if (err == ESP_OK) err = cmdRegister("STEP", 0, 1, scriptCmdStep, "STEP [IN|OUT]  run one line (paused)");
-	if (err == ESP_OK) err = cmdRegister("BPT", 0, 2, scriptCmdBpt, "BPT [[file:]n | DEL ALL|#n|[file:]n]  breakpoints");
-	if (err == ESP_OK) err = cmdRegister("VARS", 0, 0, scriptCmdVars, "VARS  variables (paused)");
-	if (err == ESP_OK) err = cmdRegister("LIST", 0, 3, scriptCmdList, "LIST [name [from [to]]]  list a script (alone: all scripts)");
-	if (err == ESP_OK) err = cmdRegister("STACK", 0, 0, scriptCmdStack, "STACK  call stack (paused)");
+	esp_err_t err = cmdRegisterRaw("RUN", CMD_G_SCRIPTS, scriptCmdRun, "RUN name [args] - start a script");
+	if (err == ESP_OK) err = cmdRegisterRaw("LOAD", CMD_G_SCRIPTS, scriptCmdLoad, "LOAD name [args] - load, pause at the first line");
+	if (err == ESP_OK) err = cmdRegisterRaw("CALL", CMD_G_SCRIPTS, scriptCmdCall, "CALL file.fn [args] - run one function of file.s");
+	if (err == ESP_OK) err = cmdRegister("STOP", CMD_G_SCRIPTS, 0, 1, scriptCmdStop, "STOP - stop the script\n"
+	                                                                                 "STOP NOW - stop, and cut a long command short");
+	if (err == ESP_OK) err = cmdRegister("PAUSE", CMD_G_SCRIPTS, 0, 0, scriptCmdPause, "PAUSE - pause the script");
+	if (err == ESP_OK) err = cmdRegister("CONT", CMD_G_SCRIPTS, 0, 0, scriptCmdCont, "CONT - resume a paused script");
+	if (err == ESP_OK) err = cmdRegister("STEP", CMD_G_SCRIPTS, 0, 1, scriptCmdStep, "STEP - run one line (paused)\n"
+	                                                                                 "STEP IN|OUT - into a call / out of the function");
+	if (err == ESP_OK) err = cmdRegister("BPT", CMD_G_SCRIPTS, 0, 2, scriptCmdBpt, "BPT - list breakpoints\n"
+	                                                                               "BPT [file:]n - set a breakpoint\n"
+	                                                                               "BPT DEL ALL|#n|[file:]n - delete breakpoints");
+	if (err == ESP_OK) err = cmdRegister("VARS", CMD_G_SCRIPTS, 0, 0, scriptCmdVars, "VARS - variables (paused)");
+	if (err == ESP_OK) err = cmdRegister("LIST", CMD_G_SCRIPTS, 0, 3, scriptCmdList, "LIST - all scripts\n"
+	                                                                                 "LIST name [from [to]] - list a script with line numbers");
+	if (err == ESP_OK) err = cmdRegister("STACK", CMD_G_SCRIPTS, 0, 0, scriptCmdStack, "STACK - call stack (paused)");
 	return err;
 }
 
@@ -498,7 +496,7 @@ static void scriptTask(void *arg)
 		if (job.system) {
 			esp_timer_stop(s_watch);
 		}
-		scrHostTimer(0, 0);
+		scrHostTimersClear();
 		s_paused  = false;
 		s_abort   = false;
 		s_system  = false;
@@ -535,10 +533,9 @@ static void scriptWatchCb(void *arg)
 	}
 }
 
-/* Timer tick: one queued event per timer, merged ("TIMER n cnt"). */
-static void scriptTimerCb(void *arg)
+/* Timer tick (timer_esp.c): one queued event per timer, merged ("TIMER n cnt"). */
+void scriptTimerTick(int n)
 {
-	int n = (int)(intptr_t)arg;
 	if (!(scrEvMask() & SCR_SRC_TIMER)) {
 		return;					/* EVENTS TIMER 0 */
 	}
@@ -583,7 +580,20 @@ static void scriptWaitSig(int64_t deadline)
 	}
 }
 
+static void usbReply2(const char *text);
+
 static void usbReply(const char *text)
+{
+	char *gl = glyphApply(text, UI_USB);		/* glyphs: the USB UI's table */
+	if (gl) {
+		usbReply2(gl);
+		free(gl);
+		return;
+	}
+	usbReply2(text);
+}
+
+static void usbReply2(const char *text)
 {
 	if (ansiHas(text) && !uiAnsi(UI_USB)) {		/* colour off: plain */
 		char *p = strdup(text);
@@ -725,6 +735,10 @@ bool scrHostBuiltin(const char *name, char *out, size_t n, const char **err)
 		}
 		char  c = name[1] | 0x20;
 		snprintf(out, n, "%.4f", c == 'x' ? x : c == 'y' ? y : z);
+		return true;
+	}
+	if (!strcasecmp(name, "gfx")) {			/* the UI's text graphics table */
+		snprintf(out, n, "%s", glyphActiveName());
 		return true;
 	}
 	if (!strcasecmp(name, "temp")) {
@@ -883,29 +897,23 @@ int scrHostEventsDropped(void)
 	return s_dropped;
 }
 
-void scrHostTimer(int n, int ms)
+void scrHostTimersClear(void)
 {
-	if (n == 0) {
-		for (int i = 1; i <= SCR_TIMERS; i++) {
-			esp_timer_stop(s_tim[i]);
-			s_timMs[i] = 0;
-		}
-		return;
-	}
-	esp_timer_stop(s_tim[n]);
-	s_timMs[n] = ms;
+	timerClear(TIMER_SCRIPT);
+}
+
+/* Stopped / restarted script timer n: its ticks not taken yet go. */
+void scriptTimerDrop(int n)
+{
 	xSemaphoreTake(s_evLock, portMAX_DELAY);
 	for (int i = 0; i < s_nev; i++) {
-		if (s_ev[i].timer == n) {		/* a stopped / restarted timer's tick goes */
+		if (s_ev[i].timer == n) {
 			memmove(&s_ev[i], &s_ev[i + 1], sizeof(s_ev[0]) * (s_nev - i - 1));
 			s_nev--;
 			i--;
 		}
 	}
 	xSemaphoreGive(s_evLock);
-	if (ms > 0) {
-		esp_timer_start_periodic(s_tim[n], (uint64_t)ms * 1000);
-	}
 }
 
 int scrHostInput(char *out, size_t n, int ms)

@@ -1,0 +1,21 @@
+> max: max:6
+> free: n:1
+> list: n:1 on:1 first:100 rpt:0 next:100|n:3 on:1 first:50 rpt:200 next:50
+> status 3: n:3 on:1 first:50 rpt:200 next:50
+> free: n:2
+> free from 3: n:4
+> tick: 3 3
+> tick: 1
+> after 500: n:1 on:0 first:100 rpt:0 next:0|n:3 on:1 first:50 rpt:200 next:150
+> stopped: n:3 on:0 first:50 rpt:200 next:0
+> all running: n:0
+> ERR usage: TIMER [n [STOP|0|ms [msRpt]] | MAX | FREE [min]] (n 1..6)
+> n 7: usage: TIMER [n [STOP|0|ms [msRpt]] | MAX | FREE [min]] (n 1..6)
+> ERR usage: TIMER n ms [msRpt] (ms 1..86400000, msRpt 0..86400000) | TIMER n STOP|0
+> bad ms: usage: TIMER n ms [msRpt] (ms 1..86400000, msRpt 0..86400000) | TIMER n STOP|0
+> ERR TIMER UI|SCRIPT|ENGINE: on the UI only
+> owner word: TIMER UI|SCRIPT|ENGINE: on the UI only
+> ERR usage: TIMER FREE [min] (min 1..6)
+> free 9: usage: TIMER FREE [min] (min 1..6)
+<<SCRIPT t_timer END>>
+[result END]

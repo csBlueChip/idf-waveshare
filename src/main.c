@@ -24,8 +24,10 @@
 #include "log.h"
 #include "fm.h"
 #include "script.h"
+#include "timer_esp.h"
 #include "reset.h"
 #include "alias.h"
+#include "glyph.h"
 
 static const char *TAG = "main";
 
@@ -93,6 +95,8 @@ void app_main(void)
 	ESP_ERROR_CHECK(uiInit());
 	ESP_ERROR_CHECK(btnInit());
 	ESP_ERROR_CHECK(scriptInit());
+	ESP_ERROR_CHECK(timerInit());
+	ESP_ERROR_CHECK(glyphInit());
 	ESP_ERROR_CHECK(aliasInit());			/* last: checks names against every command */
 	scriptBoot();					/* onBoot (NV sys.autorun 1) */
 	uiBegin();					/* interface, Wait screen, serial banner */

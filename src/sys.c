@@ -66,6 +66,7 @@ static void        sysWaitDone(void *arg);
 static const char *sysText(const char *args, char *out, size_t n);
 static const char *sysCmdPrint(const char *args, cmdReply_t reply);
 static const char *sysCmdDebug(const char *args, cmdReply_t reply);
+static const char *sysCmdPrintg(const char *args, cmdReply_t reply);
 static const char *sysCmdAppend(const char *args, cmdReply_t reply);
 static const char *sysCmdLogcat(int argc, char *argv[], cmdReply_t reply);
 static const char *sysFileName(const char *s, size_t len, char *out);
@@ -84,40 +85,46 @@ esp_err_t sysInit(void)
 		ESP_LOGW("sys", "sys.bootcnt not stored");
 	}
 
-	esp_err_t err = cmdRegister("INFO", 0, 0, sysCmdInfo, "INFO  hardware and firmware info");
+	esp_err_t err = cmdRegister("INFO", CMD_G_SYSTEM, 0, 0, sysCmdInfo, "INFO - hardware and firmware info");
 	if (err == ESP_OK) {
-		err = cmdRegister("WAIT", 1, 1, sysCmdWait, "WAIT ms  pause 0..60000 ms (1 ms resolution)");
+		err = cmdRegister("WAIT", CMD_G_SYSTEM, 1, 1, sysCmdWait, "WAIT ms - pause 0..60000 ms (1 ms resolution)");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegisterRaw("PRINT", sysCmdPrint, "PRINT text  reply text {\\n \\\\ \\# \\$}");
+		err = cmdRegisterRaw("PRINT", CMD_G_OUTPUT, sysCmdPrint, "PRINT text - reply text (\\n \\\\ \\# \\$ \\gX, colour \\i.. \\p..)");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegisterRaw("DEBUG", sysCmdDebug, "DEBUG text  text to the console");
+		err = cmdRegisterRaw("DEBUG", CMD_G_OUTPUT, sysCmdDebug, "DEBUG text - text to the console");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegisterRaw("FAPP", sysCmdAppend, "FAPP file text  append text + new line (name.txt|var|nvram, /sys/name.txt|var)");
+		err = cmdRegisterRaw("PRINTG", CMD_G_OUTPUT, sysCmdPrintg, "PRINTG text - reply text, code characters drawn as glyphs");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegister("FCAT", 1, 4, sysCmdLogcat, "FCAT file [start [count]] [>DEBUG]  show a data file (name.txt|var|nvram, /sys/name.txt|var)");
+		err = cmdRegisterRaw("FAPP", CMD_G_FILE, sysCmdAppend, "FAPP file text - append text + new line (name.txt|var|nvram, /sys/name.txt|var)");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegister("FDIR", 0, 1, sysCmdFdir, "FDIR [txt|var|nvram|*]  list data files (default *; name size ro|rw)");
+		err = cmdRegister("FCAT", CMD_G_FILE, 1, 4, sysCmdLogcat, "FCAT file [start [count]] [>DEBUG] - show a data file (name.txt|var|nvram, /sys/name.txt|var)");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegister("FSTAT", 1, 1, sysCmdFstat, "FSTAT file  size:ro|rw (name.txt|var|nvram, /sys/name.txt|var)");
+		err = cmdRegister("FDIR", CMD_G_FILE, 0, 1, sysCmdFdir, "FDIR - list data files (ro|rw size name)\n"
+		                                                        "FDIR txt|var|nvram - list one kind");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegister("FDELETE", 1, 1, sysCmdFdelete, "FDELETE file  delete a data file (name.txt|var|nvram, /sys/name.txt|var)");
+		err = cmdRegister("FSTAT", CMD_G_FILE, 1, 1, sysCmdFstat, "FSTAT file - size:ro|rw (name.txt|var|nvram, /sys/name.txt|var)");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegister("REBOOT", 0, 0, sysCmdReboot, "REBOOT  restart the device");
+		err = cmdRegister("FDELETE", CMD_G_FILE, 1, 1, sysCmdFdelete, "FDELETE file - delete a data file (name.txt|var|nvram, /sys/name.txt|var)");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegister("MEM", 0, 0, sysCmdMem, "MEM  RAM use: internal, PSRAM, task stacks");
+		err = cmdRegister("REBOOT", CMD_G_SYSTEM, 0, 0, sysCmdReboot, "REBOOT - restart the device");
 	}
 	if (err == ESP_OK) {
-		err = cmdRegister("ANSI", 0, 3, sysCmdAnsi,
-		                  "ANSI [PRINT [ALL|UART|USB|TELNET|WEB|BLE 0|1] | DEBUG [ALL|UART|USB 0|1]]  colour codes per interface");
+		err = cmdRegister("MEM", CMD_G_SYSTEM, 0, 0, sysCmdMem, "MEM - RAM use: internal, PSRAM, task stacks");
+	}
+	if (err == ESP_OK) {
+		err = cmdRegister("ANSI", CMD_G_CONSOLE, 0, 3, sysCmdAnsi,
+		                  "ANSI - colour codes per interface\n"
+		                  "ANSI PRINT ALL|UART|USB|TELNET|WEB|BLE 0|1 - colour on that UI\n"
+		                  "ANSI DEBUG ALL|UART|USB 0|1 - colour on that console port");
 	}
 	return err;
 }
@@ -339,6 +346,23 @@ static const char *sysCmdPrint(const char *args, cmdReply_t reply)
 	return NULL;
 }
 
+/* PRINTG text: code characters -> glyph markers (the UI draws them). */
+static const char *sysCmdPrintg(const char *args, cmdReply_t reply)
+{
+	static EXT_RAM_BSS_ATTR char text[SYS_TEXT_MAX + 2], g[SYS_TEXT_MAX * 4 + 2], out[SYS_TEXT_MAX * 6];
+	const char *err = textUnquote(args, text, sizeof(text) - 1);
+	if (!err) {
+		err = ansiPrintg(text, g, sizeof(g) - 1, true);
+	}
+	if (err) {
+		return err;
+	}
+	strcat(g, "\n");
+	ansiFrame(g, ANSI_NONE, ANSI_NONE, out, sizeof(out));
+	reply(out);
+	return NULL;
+}
+
 static const char *sysCmdDebug(const char *args, cmdReply_t reply)
 {
 	static EXT_RAM_BSS_ATTR char text[SYS_TEXT_MAX + 1], out[SYS_TEXT_MAX * 2];
@@ -385,6 +409,7 @@ static const char *sysCmdAppend(const char *args, cmdReply_t reply)
 		return err;
 	}
 	ansiStrip(text);				/* files never get colour codes */
+	ansiGlyphPlain(text);				/* nor glyphs: ASCII */
 
 	sdLock();
 	if (sdEnsureMounted() != ESP_OK) {
@@ -564,6 +589,27 @@ static void sysLogLine(const char *line, bool debug, bool redact, cmdReply_t rep
 	}
 }
 
+/* Size in 5 chars: bytes up to 999, else ii.f / iii + K M G (1024s). */
+static void sysSize5(long sz, char out[8])
+{
+	static const char mag[] = "KMG";
+	if (sz < 1000) {
+		snprintf(out, 8, "%5ld", sz < 0 ? 0 : sz);
+		return;
+	}
+	double v = (double)sz;
+	int    m = -1;
+	do {
+		v /= 1024.0;
+		m++;
+	} while (v >= 999.5 && m < 2);
+	if (v < 99.95) {
+		snprintf(out, 8, "%4.1f%c", v, mag[m]);
+	} else {
+		snprintf(out, 8, "%4.0f%c", v, mag[m]);
+	}
+}
+
 const char *sysListDir(const char *dir, const char *ext, const char *prefix, bool keepExt,
                        cmdReply_t reply, int *count)
 {
@@ -577,13 +623,19 @@ const char *sysListDir(const char *dir, const char *ext, const char *prefix, boo
 	if (n == -2) {
 		return "out of memory";
 	}
-	char nm[SD_NAME_MAX + 8], out[SD_NAME_MAX + 32];
+	/* "rw  1.2K name": ro red / rw green, size blue, name green (names in
+	 * column 10); no colour codes for a script (GET $v = FDIR) */
+	bool col = !scriptIsCaller();
+	char sz[8], out[SD_NAME_MAX + 64];
 	for (int i = 0; i < n; i++) {
 		if (!keepExt) {
 			e[i].name[strlen(e[i].name) - strlen(ext)] = '\0';
 		}
-		snprintf(nm, sizeof(nm), "%s%s", prefix, e[i].name);
-		snprintf(out, sizeof(out), "%-36s %8ld %s\n", nm, e[i].size, e[i].ro ? "ro" : "rw");
+		sysSize5(e[i].size, sz);
+		snprintf(out, sizeof(out), "%s%s %s%s %s%s%s%s\n",
+		         col ? (e[i].ro ? "\x1b[91m" : "\x1b[92m") : "", e[i].ro ? "ro" : "rw",
+		         col ? "\x1b[94m" : "", sz, col ? "\x1b[92m" : "", prefix, e[i].name,
+		         col ? "\x1b[39m\x1b[49m" : "");
 		reply(out);
 	}
 	free(e);
@@ -598,7 +650,7 @@ void sysListCount(int n, cmdReply_t reply)
 	reply(out);
 }
 
-/* FDIR [txt|var|nvram|*] (default *): "name size ro|rw" per file, then the count. txt /
+/* FDIR [txt|var|nvram|*] (default *): "ro|rw size name" per file, then the count. txt /
  * var: SD:/scripts/data, then SD:/sys/data as /sys/name; nvram: SD:/sys;
  * * = all. Full names (name.txt, /sys/name.var, name.nvram), as FCAT /
  * FSTAT / FDELETE take them. No limit. */

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "font.h"
+#include "esp_app_desc.h"
 #include "img.h"
 #include "imu.h"
 #include "script.h"
@@ -30,6 +31,8 @@
 #define UISCR_SPLASH_NAME	"sys/splash.png"
 #define UISCR_ROW_RSTMODE	1
 #define UISCR_ROW_RSTMSG	3	/* and the row below */
+#define UISCR_VER_INK		lcdRgb(128, 128, 128)	/* firmware version, bottom right */
+#define UISCR_ROW_VER		5	/* its row: y 140..164 of 172 */
 
 static bool   s_shown;		/* details screen is up */
 static bool   s_link;		/* Wi-Fi station with an IP */
@@ -49,6 +52,7 @@ static void uiUsbOnStart(void);
 static void uiMscOnStart(void);
 static void uiResetOnStart(void);
 static void uiScrModeLine(void);
+static void uiScrVersion(void);
 
 /* ================= Public API ================= */
 
@@ -75,6 +79,7 @@ void uiScrStart(uiIf_t ifc)
 	}
 	lcdSetAutoUpdate(false);
 	onStart();
+	uiScrVersion();
 	s_ifc   = ifc;
 	s_shown = true;
 	uiScrFade(UISCR_FADE_IN_MS);
@@ -279,6 +284,19 @@ static void uiScrWifi(const char *name, int port)
 	snprintf(text, sizeof(text), "%s %s", nvGet("wifi.ip"), nvGet("wifi.cidr"));
 	uiScrLine(3, "IP  : ", text, UISCR_INK);
 	uiScrLinkLine();
+}
+
+/* The firmware version in the bottom-right corner (mid grey). */
+static void uiScrVersion(void)
+{
+	const font_t *f = fontGet(UISCR_FONT);
+	const char   *v = esp_app_get_description()->version;
+	int           w = 0;
+	for (const char *c = v; *c; c++) {
+		w += fontCharWidth(f, *c);
+	}
+	int y = UISCR_MARGIN + UISCR_ROW_VER * (f->height + f->lead);	/* below the last text row */
+	lcdDrawText(f, lcdWidth() - UISCR_MARGIN - w, y, v, UISCR_VER_INK, UISCR_PAPER);
 }
 
 /* WiFi: Waiting... | Link Active (in white) */

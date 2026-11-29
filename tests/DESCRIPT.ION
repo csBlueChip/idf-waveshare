@@ -5,4 +5,6 @@ test_serial.txt UART / USB UIs and log routing
 test_stepb1.txt Step B1: events, PRINT/DEBUG/FAPP/FCAT, LOG, WAIT, UI NEXT, NV, heartbeat
 test_scripts.txt scripts on the board (uses the scripts in sd/)
 scrtest PC tests of the script interpreter
+helptest PC test of HELP (cmd.c): groups, order, colours, usage, run by scrtest/run.sh
+glyphtest PC test of glyph.c / ansi.c text graphics (GFX LOAD / SHOW), run by scrtest/run.sh
 DESCRIPT.ION file descriptions for this folder

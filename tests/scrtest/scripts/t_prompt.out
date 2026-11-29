@@ -1,9 +1,9 @@
-> name? 
+> name? [no line end]
 > got Tim
-> your age: 
+> your age: [no line end]
 > got 42
 > no prompt: plain
-> too slow? 
+> too slow? [no line end]
 > timed out: [] 0
 <<SCRIPT t_prompt END>>
 [result END]

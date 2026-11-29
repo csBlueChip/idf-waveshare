@@ -40,6 +40,7 @@ context default
     keyword whole OFF yellow
     keyword whole ONERROR yellow
     keyword whole TRACE yellow
+    keyword whole PRINTG yellow
     keyword whole PRINT yellow
     keyword whole DEBUG yellow
     keyword whole FWRITE yellow

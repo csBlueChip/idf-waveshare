@@ -1354,6 +1354,13 @@ char *scrUnescape(const char *s)
 			p++;
 		} else if (p[0] == '\\' && p[1] >= '1' && p[1] <= '9') {
 			p++;
+		} else if (p[0] == '\\' && p[1] == 'g') {
+			char m = ansiGlyphMark(p[2]);		/* \gX: glyph X */
+			if (!m) {
+				scrFail("bad glyph escape \\g%.1s (\\g + 7 8 9 4 5 6 1 2 3 - | # < > ^ v)", p + 2);
+			}
+			*o++ = m;
+			p += 2;
 		} else if (p[0] == '\\' && (p[1] == 'i' || p[1] == 'p')) {
 			char sgr[ANSI_SEQ_MAX];
 			int  u = ansiEscape(p + 1, sgr);

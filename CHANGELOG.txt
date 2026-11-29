@@ -1,6 +1,21 @@
 WAVEDEMO - CHANGELOG (newest first; one or two lines per version)
 =====================
 
+0.7.92  2026-11-29  TIMER: system command (UI / script / engine owners), ms [msRpt], MAX, FREE; EVENTS TIMER.
+0.7.91  2026-11-27  <<UI CONNECT fw:x.y.z>>; firmware version bottom right on the Wait screens (grey).
+0.7.90  2026-11-27  ROT: rot:n W:w H:h; ROT n / CLS: W H on one line; FDIR / LIST: ro|rw size name, coloured.
+0.7.89  2026-11-26  Web UI: mirror title "Mirror", same scale when it turns; history: repeats move, leading space not kept.
+0.7.88  2026-11-26  LCD mirror on telnet (same frames; sent raw, client must be plain TCP).
+0.7.87  2026-11-26  Mirror: replies go first (bands wait for text; 50 ms gap, 500 ms max).
+0.7.86  2026-11-26  BLE: asks for 7.5-15 ms interval, 251-byte packets, 2M PHY; 48 host buffers (PSRAM).
+0.7.85  2026-11-26  Fix: USB writes over 4 KB were dropped (mirror frames); a lost frame turns the mirror off.
+0.7.84  2026-11-26  HELP in groups (HELP / HELP group / HELP command), coloured forms; help texts rewritten.
+0.7.83  2026-11-25  LCD mirror on BLE / UART / USB: <<SCR ON>> opt-in, 0x1F M len16 frames, <<LED>>.
+0.7.82  2026-11-24  utf8 = utf8:dbl.thn.50; GFX MODE / <dev> reject a table not in the file.
+0.7.81  2026-11-24  GFX SHOW files in /images; GFX ERR "file not found: /path".
+0.7.80  2026-11-24  PRINT[G]/DEBUG heredoc; PRINT[G] "text"_; GFX SHOW /img/*.gfx; PRINTG colour escapes.
+0.7.79  2026-11-23  Text graphics (PRINTG, \gX, GFX, graphics.cfg, NV <dev>.gfx.ui); UI comments respect quotes.
+0.7.78  2026-11-21  Web mirror: 36 px resize corner on touch screens.
 0.7.77  2026-11-21  BTN: one line, globals + b1..bN; BTN * lists every button.
 0.7.76  2026-11-21  BTN n|* SET only on active buttons.
 0.7.75  2026-11-21  BTN keeps per-button timings; BTN n|* SET, BTN [n|*] RESET; invisible mirror grip.

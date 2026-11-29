@@ -48,3 +48,47 @@ size_t ansiStrip(char *s);
 
 /* s holds an ESC character. */
 bool ansiHas(const char *s);
+
+/*
+ * Text graphics (glyph codes). 16 codes, keypad layout for the box pieces:
+ *   7 8 9      corners / tees      - horizontal  | vertical  # chequer
+ *   4 5 6      (5 = cross)         < > ^ v arrows
+ *   1 2 3
+ * PRINT "\gX" and every code character of PRINTG text become a marker byte
+ * (control bytes, never ESC / TAB / LF / CR); the UI turns markers into the
+ * glyphs of its table (glyph.c), everything else gets the ASCII fallback.
+ */
+#define ANSI_GLYPH_CODES	"789456123-|#<>^v"
+#define ANSI_GLYPHS		16
+
+/* Marker byte for code character c, 0 if c is not a code. */
+char ansiGlyphMark(char c);
+
+/* Index 0..15 of marker byte b, -1 if b is not a marker. */
+int ansiGlyphIndex(unsigned char b);
+
+/* Built-in ASCII fallback of glyph i (one character). */
+char ansiGlyphAscii(int i);
+
+/* s holds a marker. */
+bool ansiGlyphHas(const char *s);
+
+/* Every marker in s -> its ASCII fallback, in place. */
+void ansiGlyphPlain(char *s);
+
+/* The text functions below write at most n bytes with a NUL and return NULL or
+ * an error ("text too long", bad escape). */
+
+/* PRINTG text: code characters -> markers. esc: \n new line, \iN \ilN \pN
+ * \plN \ip colour (SGR), \x (any other x) -> x literally; !esc: no escapes. */
+const char *ansiPrintg(const char *in, char *out, size_t n, bool esc);
+
+/* PRINT escapes: \n new line, \\ \# \$ literal, \1..\9 dropped, \gX glyph
+ * marker, \iN \ilN \pN \plN \ip colour (SGR), any other \x kept as is. */
+const char *ansiUnescape(const char *in, char *out, size_t n);
+
+/* UTF-8 text: box drawing (U+2500..257F), shades and arrows -> the marker of
+ * the same shape (any corner -> 7 9 1 3 ...), other non-ASCII -> '?'; ASCII
+ * as is; \iN.. \pN.. colour, \\ -> \, any other \ as is. */
+const char *ansiUtf8Shapes(const char *in, char *out, size_t n);
+

@@ -4,6 +4,7 @@
 # !key=value is a secret: FCAT default.nvram shows !key=[redacted].
 
 ble.ansi.ui=0
+ble.gfx.ui=ascii
 ble.name=*
 ble.pwr=9
 btn.dbl=300
@@ -37,14 +38,17 @@ sys.aron=0,255,0
 sys.autorun=0
 sys.ui=BLE
 telnet.ansi.ui=1
+telnet.gfx.ui=ascii
 telnet.port=23
 uart.ansi.con=1
 uart.ansi.ui=1
 uart.baud=115200
+uart.gfx.ui=ascii
 uart.rx=44
 uart.tx=43
 usb.ansi.con=1
 usb.ansi.ui=1
+usb.gfx.ui=ascii
 web.ansi.ui=1
 web.captive=1
 web.hist=50

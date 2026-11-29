@@ -91,8 +91,13 @@ esp_err_t logInit(void)
 		return ESP_ERR_NO_MEM;
 	}
 	s_console = esp_log_set_vprintf(logVprintf);
-	return cmdRegister("LOG", 0, 4, logCmd,
-	                   "LOG [UART|USB|BOTH|AUTO] | DEBUG [SAVE | device|ALL [0..4 [SAVE]]]  console port(s) / volume");
+	return cmdRegister("LOG", CMD_G_CONSOLE, 0, 4, logCmd,
+	                   "LOG - where logs go\n"
+	                   "LOG UART|USB|BOTH|AUTO - console port(s) (this boot)\n"
+	                   "LOG DEBUG - log volume of every device\n"
+	                   "LOG DEBUG device - log volume of one device\n"
+	                   "LOG DEBUG device|ALL n [SAVE] - set volume 0..4 (SAVE: /sys/debug.cfg)\n"
+	                   "LOG DEBUG SAVE - write all volumes to /sys/debug.cfg");
 }
 
 /* Read SD:/sys/debug.cfg (no file: all devices at 4). Call after sdInit(). */
@@ -427,12 +432,14 @@ static void logOut(const char *text, size_t len)
 		bool fixed = (mode == LOG_BOTH) || (mode == LOG_UART && p == SER_UART) ||
 		             (mode == LOG_USB && p == SER_USB);
 		if (s_debug || (mode == LOG_AUTO ? p != ui : fixed)) {
-			if (memchr(text, ANSI_ESC, len) &&
-			    !nvGetInt(p == SER_UART ? "uart.ansi.con" : "usb.ansi.con")) {
+			bool strip = memchr(text, ANSI_ESC, len) &&
+			             !nvGetInt(p == SER_UART ? "uart.ansi.con" : "usb.ansi.con");
+			if (strip || ansiGlyphHas(text)) {	/* the console gets ASCII glyphs */
 				static char plain[sizeof(s_buf)];	/* s_lock held */
 				memcpy(plain, text, len);
 				plain[len] = '\0';
-				size_t pl = ansiStrip(plain);
+				ansiGlyphPlain(plain);
+				size_t pl = strip ? ansiStrip(plain) : len;
 				serWrite((serPort_t)p, plain, pl, true);
 				continue;
 			}

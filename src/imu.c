@@ -272,11 +272,39 @@ esp_err_t imuInit(void)
 	ESP_RETURN_ON_FALSE(xTaskCreate(imuTask, "imu", IMU_TASK_STACK, NULL, IMU_TASK_PRIO, &s_task) == pdPASS,
 	                    ESP_ERR_NO_MEM, TAG, "task");
 
-	ESP_RETURN_ON_ERROR(cmdRegister("ACC", 0, 0, imuCmdAcc, "ACC  accelerometer aX,aY,aZ (g)"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("GYR", 0, 0, imuCmdGyr, "GYR  gyroscope gX,gY,gZ (dps)"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("TEMP", 0, 0, imuCmdTemp, "TEMP  temperature (^C)"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("IMU", 0, 4, imuCmd,
-	                    "IMU [ACC|GYR|RESET|TAP|MOTION|STILL|SIGMO|STEP|ORIENT|SET|WOM|SLEEP|CAL|TEST|REC ...]"),
+	ESP_RETURN_ON_ERROR(cmdRegister("ACC", CMD_G_SENSORS, 0, 0, imuCmdAcc, "ACC - accelerometer aX,aY,aZ (g)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("GYR", CMD_G_SENSORS, 0, 0, imuCmdGyr, "GYR - gyroscope gX,gY,gZ (dps)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("TEMP", CMD_G_SENSORS, 0, 0, imuCmdTemp, "TEMP - temperature (^C)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("IMU", CMD_G_SENSORS, 0, 4, imuCmd,
+	                    "IMU - status\n"
+	                    "IMU ACC - accel range and rate\n"
+	                    "IMU ACC range rate - set them\n"
+	                    "IMU GYR - gyro range and rate\n"
+	                    "IMU GYR range rate - set them\n"
+	                    "IMU RESET - chip reset, detectors off\n"
+	                    "IMU TAP - show\n"
+	                    "IMU TAP s d t - tap events single/double/triple 0|1\n"
+	                    "IMU TAP NONE - tap events off\n"
+	                    "IMU MOTION - show\n"
+	                    "IMU MOTION 0|1 - event when movement starts\n"
+	                    "IMU STILL - show\n"
+	                    "IMU STILL ms - event after ms of quiet\n"
+	                    "IMU SIGMO - show\n"
+	                    "IMU SIGMO ms [REPEAT] - significant motion\n"
+	                    "IMU ORIENT - show\n"
+	                    "IMU ORIENT NONE|P|L|ROT [AUTO] - orientation events (AUTO: flip picture)\n"
+	                    "IMU SET - show settings\n"
+	                    "IMU SET key value - store a setting\n"
+	                    "IMU WOM - show\n"
+	                    "IMU WOM thr - wake-on-motion threshold (mg)\n"
+	                    "IMU SLEEP [thr] - sleep until motion or BOOT (screen off)\n"
+	                    "IMU SLEEP SCR|RAD|CPU [thr] - choose how deep\n"
+	                    "IMU CAL - gyro calibration (keep still)\n"
+	                    "IMU TEST - self-test\n"
+	                    "IMU DEBUG - show\n"
+	                    "IMU DEBUG 0|1 - raw values to the console\n"
+	                    "IMU REC ms - record to the UI\n"
+	                    "IMU REC ms name|* [-f] - record to /imu/name.csv"),
 	                    TAG, "cmd");
 
 	ESP_LOGI(TAG, "QMI8658 ready");

@@ -16,8 +16,8 @@ static const struct {
 	{ "END", K_END },	{ "LOOP", K_LOOP },	{ "BREAK", K_BREAK },	{ "NEXT", K_NEXT },
 	{ "SWITCH", K_SWITCH },	{ "GOTO", K_GOTO },	{ "EXIT", K_EXIT },	{ "FN", K_FN },
 	{ "RETURN", K_RETURN },	{ "CALL", K_CALL },	{ "ON", K_ON },		{ "ONERROR", K_ONERROR },
-	{ "TRACE", K_TRACE },	{ "PRINT", K_PRINT },	{ "DEBUG", K_DEBUG },
-	{ "RNG", K_RNG },	{ "TIMER", K_TIMER },	{ "WAIT", K_WAIT },	{ "INPUT", K_INPUT },
+	{ "TRACE", K_TRACE },	{ "PRINTG", K_PRINTG },	{ "PRINT", K_PRINT },	{ "DEBUG", K_DEBUG },
+	{ "RNG", K_RNG },	{ "WAIT", K_WAIT },	{ "INPUT", K_INPUT },
 	{ "BPT!", K_BPT },	{ "ACC", K_ACC },	{ "GYR", K_GYR },	{ ".STACK", K_STACK },
 	{ ".FILES", K_FILES },
 	{ "FWRITE", K_FWRITE },	{ "FREAD", K_FREAD },	{ "FTELL", K_FTELL },	{ "FSEEK", K_FSEEK },
@@ -33,7 +33,7 @@ static const struct {
 static const char *const s_reserved[] = {
 	"LET", "GET", "VARS", "DEL", "INS", "IF", "ELIF", "ELSE", "END", "LOOP", "TO", "STEP",
 	"WHILE", "TIMES", "FOREVER", "BREAK", "NEXT", "SWITCH", "GOTO", "EXIT", "FN", "RETURN",
-	"CALL", "INSERT", "ON", "OFF", "ONERROR", "TRACE", "PRINT", "DEBUG", "FWRITE",
+	"CALL", "INSERT", "ON", "OFF", "ONERROR", "TRACE", "PRINT", "PRINTG", "DEBUG", "FWRITE",
 	"FREAD", "FTELL", "FSEEK", "FCLOSE", "SAVE",
 	"RNG", "TIMER", "EVENT", "NOW", "INPUT", "RUN", "STOP", "PAUSE", "CONT", "LOAD", "BPT",
 	"LIST", "STACK", "LOG", "EVENTS", "AND", "OR", "INT", "ROUND", "ABS", "MIN", "MAX",
@@ -93,6 +93,60 @@ static void addStmt(scrMod_t *m, int src, int line, bool lineStart, const char *
 
 static void loadFile(scrMod_t *m, const char *name, int depth, const char **chain);
 
+#define HD_WORD_MAX	31
+
+/* Heredoc opener seen on the current line (PRINT|PRINTG|DEBUG <<[-]["]WORD["]):
+ * its statement is m->st[idx]; loadFile joins the body lines to it. */
+static struct {
+	scrMod_t *m;
+	int       idx;
+	bool      dash;
+	char      word[HD_WORD_MAX + 1];
+} s_hd;
+
+/* t (trimmed statement) is a heredoc opener: WORD -> word, <<- -> *dash. */
+static bool hdOpener(const char *t, char *word, bool *dash)
+{
+	if (!scrWordIs(t, "PRINT") && !scrWordIs(t, "PRINTG") && !scrWordIs(t, "DEBUG")) {
+		return false;
+	}
+	const char *p = t;
+	while (*p && *p != ' ' && *p != '\t') {
+		p++;
+	}
+	p = scrSkip(p);
+	if (p[0] != '<' || p[1] != '<') {
+		return false;
+	}
+	p += 2;
+	*dash = (*p == '-');
+	p += *dash;
+	bool q = (*p == '"');
+	p += q;
+	int l = 0;
+	while (isalnum((unsigned char)p[l]) || p[l] == '_') {
+		l++;
+	}
+	if (l == 0 || l > HD_WORD_MAX || (q && p[l] != '"') || p[l + q] != '\0') {
+		return false;
+	}
+	memcpy(word, p, l);
+	word[l] = '\0';
+	return true;
+}
+
+/* Statement s is a heredoc whose lines are literal (<<"WORD" / <<-"WORD"). */
+static bool hdLiteral(const scrStmt_t *s)
+{
+	const char *a = s->arg;
+	if (!strchr(s->text, '\n') || a[0] != '<' || a[1] != '<') {
+		return false;
+	}
+	return a[2 + (a[2] == '-')] == '"';
+}
+static void lineCheck(int si, int i);
+static int  hereDocBody(scrMod_t *m, int si, int i);
+
 /* One source line -> statements (split on ';' outside quotes, comment cut). */
 static void emit(scrMod_t *m, int src, int lineNo, char *t, bool *first, int depth, const char **chain)
 {
@@ -105,6 +159,9 @@ static void emit(scrMod_t *m, int src, int lineNo, char *t, bool *first, int dep
 	}
 	if (!*t) {
 		return;
+	}
+	if (s_hd.m) {
+		loadFail(src, lineNo, "heredoc: <<%s must end its line", s_hd.word);
 	}
 	if (scrWordIs(t, "INSERT")) {
 		char        fn[SCR_FNAME_MAX + 8];
@@ -126,6 +183,10 @@ static void emit(scrMod_t *m, int src, int lineNo, char *t, bool *first, int dep
 		loadFile(m, fn, depth + 1, chain);
 	} else {
 		addStmt(m, src, lineNo, *first, t);
+		if (hdOpener(t, s_hd.word, &s_hd.dash)) {
+			s_hd.m   = m;
+			s_hd.idx = m->n - 1;
+		}
 	}
 	*first = false;
 }
@@ -238,17 +299,71 @@ static void loadFile(scrMod_t *m, const char *name, int depth, const char **chai
 	}
 	chain[depth] = sf->name;
 	for (int i = 0; i < sf->nLines; i++) {
+		lineCheck(si, i);
+		splitLine(m, si, i + 1, sf->lines[i], depth, chain);
+		if (s_hd.m) {
+			i = hereDocBody(m, si, i);
+		}
+	}
+}
+
+/* Line i (0-based) of source si: ASCII, not too long. */
+static void lineCheck(int si, int i)
+{
+	const char *l = scr.src[si].lines[i];
+	for (const char *c = l; *c; c++) {
+		if ((uint8_t)*c >= 0x80 || ((uint8_t)*c < ' ' && *c != '\t')) {
+			loadFail(si, i + 1, "not an ASCII character%s", NULL);
+		}
+	}
+	if (strlen(l) > SCR_LINE_MAX) {
+		loadFail(si, i + 1, "line too long%s", NULL);
+	}
+}
+
+/* Heredoc opened on line i: append the lines up to WORD (each + '\n') to its
+ * statement after a '\n'. Returns the terminator line. */
+static int hereDocBody(scrMod_t *m, int si, int i)
+{
+	scrSrc_t *sf   = &scr.src[si];
+	int       open = i + 1;
+	size_t    wl   = strlen(s_hd.word);
+	size_t    tl   = strlen(m->st[s_hd.idx].text);
+	char     *t    = scrHostRealloc(m->st[s_hd.idx].text, tl + 2);
+	if (!t) {
+		loadFail(si, open, "out of memory%s", NULL);
+	}
+	t[tl++] = '\n';
+	t[tl]   = '\0';
+	m->st[s_hd.idx].text = t;
+	for (i++;; i++) {
+		if (i >= sf->nLines) {
+			loadFail(si, open, "heredoc %s not closed", s_hd.word);
+		}
+		lineCheck(si, i);
 		const char *l = sf->lines[i];
-		for (const char *c = l; *c; c++) {
-			if ((uint8_t)*c >= 0x80 || ((uint8_t)*c < ' ' && *c != '\t')) {
-				loadFail(si, i + 1, "not an ASCII character%s", NULL);
+		const char *p = scrSkip(l);
+		if (strncmp(p, s_hd.word, wl) == 0 && !*scrSkip(p + wl)) {
+			break;
+		}
+		if (s_hd.dash) {
+			while (*l == '\t') {
+				l++;
 			}
 		}
-		if (strlen(l) > SCR_LINE_MAX) {
-			loadFail(si, i + 1, "line too long%s", NULL);
+		size_t ll = strlen(l);
+		t = scrHostRealloc(m->st[s_hd.idx].text, tl + ll + 2);
+		if (!t) {
+			loadFail(si, i + 1, "out of memory%s", NULL);
 		}
-		splitLine(m, si, i + 1, l, depth, chain);
+		memcpy(t + tl, l, ll);
+		tl += ll;
+		t[tl++] = '\n';
+		t[tl]   = '\0';
+		m->st[s_hd.idx].text = t;
 	}
+	s_hd.m = NULL;
+	return i;
 }
 
 /* ---------- structure pass ---------- */
@@ -393,7 +508,11 @@ static void varsLine(scrStmt_t *s, char **list)
 /* Check every $name in statement s against list (VARS + params + arg). */
 static void checkNames(scrStmt_t *s, const char *list)
 {
+	bool lit = hdLiteral(s);
 	for (const char *p = s->text; *p; p++) {
+		if (*p == '\n' && lit) {
+			break;					/* literal heredoc lines */
+		}
 		if (*p == '\\' && p[1]) {
 			p++;
 			continue;
@@ -838,6 +957,7 @@ scrMod_t *scrLoadModule(const char *name)
 
 	const char *chain[SCR_INSERT_DEPTH + 2];
 	size_t      before = scr.loaded;
+	s_hd.m = NULL;					/* a failed load may have left one */
 	scr.loaded = 0;
 	loadFile(m, name, 0, chain);
 	scr.loaded = before;

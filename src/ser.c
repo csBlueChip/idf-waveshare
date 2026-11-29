@@ -26,6 +26,7 @@ static const char *TAG = "ser";
 #define SER_READ_MS		10	/* per port per loop: ~20 ms tick */
 #define SER_LOCK_MS		1000	/* give up a write if a port stays busy */
 #define SER_USB_WRITE_MS	50	/* host not reading: drop instead of blocking */
+#define SER_USB_CHUNK		512	/* one driver write (must fit SER_USB_TX_BUF) */
 #define SER_TASK_STACK		4096
 #define SER_TASK_PRIO		5
 
@@ -79,37 +80,44 @@ void serUartPins(int *tx, int *rx)
 	*rx = s_rxPin;
 }
 
-void serWrite(serPort_t port, const char *data, size_t len, bool crlf)
+bool serWrite(serPort_t port, const char *data, size_t len, bool crlf)
 {
+	bool ok = true;
 	if (port >= SER_COUNT || len == 0) {
-		return;
+		return true;
 	}
 	if (port == SER_USB && !usb_serial_jtag_is_connected()) {
-		return;						/* no host: drop */
+		return false;					/* no host: drop */
 	}
 	if (xSemaphoreTakeRecursive(s_lock[port], pdMS_TO_TICKS(SER_LOCK_MS)) != pdTRUE) {
-		return;
+		return false;
 	}
 	if (!crlf) {
-		serPut(port, data, len);
+		ok = serPut(port, data, len);
 	} else {
 		const char *end = data + len;
 		while (data < end) {
 			const char *nl  = memchr(data, '\n', end - data);
 			size_t      seg = (nl ? nl : end) - data;
-			if (seg > 0 && !serPut(port, data, seg)) {
+			if (seg > 0 && !(ok = serPut(port, data, seg))) {
 				break;
 			}
 			if (!nl) {
 				break;
 			}
-			if (!serPut(port, "\r\n", 2)) {
+			if (!(ok = serPut(port, "\r\n", 2))) {
 				break;
 			}
 			data = nl + 1;
 		}
 	}
 	xSemaphoreGiveRecursive(s_lock[port]);
+	return ok;
+}
+
+bool serHostConnected(serPort_t port)
+{
+	return port != SER_USB || usb_serial_jtag_is_connected();
 }
 
 esp_err_t serSetBaud(uint32_t baud)
@@ -120,13 +128,23 @@ esp_err_t serSetBaud(uint32_t baud)
 
 /* ================= Internals ================= */
 
-/* false = USB host not taking data (rest of the write dropped). */
+/* false = USB host not taking data (rest of the write dropped). USB: in
+ * chunks - the driver takes a write only if all of it fits its buffer; each
+ * chunk may wait SER_USB_WRITE_MS, so a slow host still gets everything. */
 static bool serPut(serPort_t port, const char *data, size_t len)
 {
 	if (port == SER_UART) {
 		return uart_write_bytes(SER_UART_NUM, data, len) == (int)len;
 	}
-	return usb_serial_jtag_write_bytes(data, len, pdMS_TO_TICKS(SER_USB_WRITE_MS)) == (int)len;
+	while (len > 0) {
+		size_t n = len < SER_USB_CHUNK ? len : SER_USB_CHUNK;
+		if (usb_serial_jtag_write_bytes(data, n, pdMS_TO_TICKS(SER_USB_WRITE_MS)) != (int)n) {
+			return false;
+		}
+		data += n;
+		len  -= n;
+	}
+	return true;
 }
 
 static void serTask(void *arg)

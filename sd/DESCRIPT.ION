@@ -1,5 +1,5 @@
 . SD card layout: copy the contents of this folder to the card (FAT32)
-images PNG images for IMG
+images PNG images for IMG, text images for GFX SHOW (name.gfx)
 imu IMU REC recordings
 scrshots SCR SHOT screenshots
 scripts scripts for RUN

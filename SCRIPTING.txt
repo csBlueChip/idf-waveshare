@@ -113,7 +113,7 @@ implementation:
   VARS                  list the variables of the paused script (locals of
                         the current function, then globals)
   LIST                  no active script: all /scripts/*.s, then /sys/*.s
-                        as /sys/name (name size ro|rw, then the count)
+                        as /sys/name (ro|rw size name as FDIR, then the count)
   LIST [name [from [to]]]
                         list the active script (or name.s) with line
                         numbers, all or lines from..to; '>' marks the
@@ -173,7 +173,7 @@ implementation:
   Script statements:
     LET GET VARS DEL INS IF ELIF ELSE END LOOP TO STEP WHILE TIMES FOREVER BREAK
     NEXT SWITCH GOTO EXIT FN RETURN CALL INSERT ON OFF ONERROR TRACE
-    PRINT DEBUG FWRITE FREAD FTELL FSEEK FCLOSE RNG TIMER BPT! INK PAPER
+    PRINT PRINTG DEBUG FWRITE FREAD FTELL FSEEK FCLOSE RNG TIMER BPT! INK PAPER
     .STACK .CONST
     (VARS SAVE / VARS LOAD; SAVE is reserved too)
   Also reserved: EVENT (WAIT EVENT), NOW (STOP NOW), INPUT
@@ -269,6 +269,7 @@ implementation:
     $.runtime           ms since the script started
     $.w $.h $.rot       screen width, height, rotation (current ROT)
     $.fw                firmware version, e.g. 0.5.0
+    $.gfx               the UI's text graphics table (ascii with no client)
     $.dropped           events lost from a full queue since the start
 
 
@@ -373,7 +374,35 @@ implementation:
 
   TEXT n text      to text box n on the glass (existing command)
   PRINT text       to the UI (the client)
+  PRINTG text      to the UI, every code character a glyph (7 8 9 4 5 6
+                   1 2 3 - | # < > ^ v; README GFX): \n new line, \$ a
+                   literal $, \iN.. \pN.. colour (as below), \x = x
+                   literally; $vars first - glyph codes in their values
+                   are drawn too. PRINT "\gX" = one glyph.
   DEBUG text       to the console, as dbgf()
+  GFX SHOW file name  a text image from SD:/images/file.gfx, printed as PRINT
+                   (INK / PAPER); GET $v = GFX SHOW file lists its names
+                   (README GFX SHOW)
+
+  "text"_          PRINT / PRINTG only: an _ straight after the closing
+                   quote = no line end; the next PRINT goes on the same
+                   line:  PRINT "Loading"_ ; PRINT " done"
+
+  Heredoc (PRINT, PRINTG, DEBUG): the lines up to WORD alone on a line
+  (tabs / spaces around it allowed); WORD = letters, digits, _ (max 31).
+        PRINTG <<END
+        7---9 $name
+        1---3
+        END
+    <<WORD     each line as the one-line form: $vars, escapes (\n \gX
+               \$ colour ...); PRINTG: code characters are glyphs
+    <<-WORD    the same, leading tabs of each line removed
+    <<"WORD"   literal: no $vars, no escapes (PRINTG: glyphs still)
+    <<-"WORD"  literal, leading tabs removed
+  The opener ends its line (a comment may follow) and starts its
+  statement. Lines are text: # and ; are not special, no $(fn). No line
+  may be longer than 200. No _ form: end with PRINT[G] "last line"_
+  instead. A missing WORD line is a load error at the opener.
 
   TLEN n text takes the text as TEXT does and replies its width in pixels
   (nothing drawn):  GET $w = TLEN 1 "Score: $s"  -> $w = 132
@@ -446,8 +475,8 @@ implementation:
     FCAT file [start [count]] [>DEBUG]
                                     show the file / from line start, count
                                     lines; error if the file is missing
-    FDIR [txt|var|nvram|*]          list: name size ro|rw (default *;
-                                    full names)
+    FDIR [txt|var|nvram|*]          list: ro|rw size name (default *;
+                                    full names; e.g. rw  1.2K notes.txt)
     FSTAT file                      size:ro|rw (ro = read-only attribute,
                                     set on a PC); in a script -> $.ret
     FDELETE file                    delete (not a read-only file)
@@ -648,7 +677,7 @@ implementation:
   ON TIMER function
   ON SYS function
   ON BTN OFF             remove it, and turn the source off
-  TIMER n ms (ms > 0) turns TIMER on too.
+  TIMER n ms ... (ms > 0) turns TIMER on too.
   One handler per source; a new ON replaces the old one (the handler can
   SWITCH on $arg to deal with every event of its source).
 
@@ -680,15 +709,22 @@ implementation:
 
   WAIT ms (existing command) pauses only the script; 1 ms resolution.
 
-  TIMER n ms             timer n (1..4) sends <<TIMER n>> every ms
-                         milliseconds; TIMER n 0 stops it. Handled with
+  TIMER n ms [msRpt]     the script's timer n (1..6) fires once after ms,
+                         then every msRpt (if given, > 0); TIMER n STOP
+                         (or 0) stops it. TIMER is the system command
+                         (README "Timers"): also TIMER (list), TIMER n,
+                         TIMER MAX (max:6), TIMER FREE [min] (n:x, n:0 =
+                         none) - read them with GET $v = TIMER ... Words
+                         with $vars, no expressions. Handled with
                          ON TIMER function ($arg[1] = n) or WAIT EVENT.
                          At most one event per timer waits in the queue;
                          if more ticks come before it is taken, they are
                          merged: <<TIMER n cnt>>, cnt = ticks it stands
                          for ($arg[2]; absent = 1).
                          Timer events go to the script only (not to the
-                         client); all timers stop when the script ends.
+                         client); all its timers are cleared when the
+                         script ends. (Before 0.7.92 TIMER n ms repeated:
+                         now write TIMER n ms ms.)
 
   INPUT ["prompt"] $v [ms]
     sends the prompt (if given; quoted, PRINT text rules - $vars and
@@ -851,7 +887,7 @@ implementation:
       <<BTN n DOWN>> <<BTN n UP>> <<BTN n REPEAT>>   (clients see this too);
     the README notes that a long press is reported as DOWN ... UP.
   - New UI events (also sent to clients, like BTN / IMU events):
-      <<UI CONNECT>> <<UI DISCONNECT>> <<UI LINK UP>> <<UI LINK DOWN>>
+      <<UI CONNECT fw:x.y.z>> <<UI DISCONNECT>> <<UI LINK UP>> <<UI LINK DOWN>>
   - TEXT: $variable substitution, \$, and the quoting rules (section 7).
   - New commands: RUN STOP PAUSE CONT LOAD STEP BPT VARS LIST STACK PRINT DEBUG
     RNG EVENTS LOG.

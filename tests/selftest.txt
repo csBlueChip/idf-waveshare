@@ -2,7 +2,17 @@
 # Comments and blank lines are ignored by the device.
 
 # ---------- basics ----------
-HELP
+HELP                                   # 10 groups: SYSTEM ... SCRIPTS, each with its commands
+HELP hardware                          # BTN forms, then LED
+HELP btn                               # BTN forms only
+HELP nonsense                          # ERR no command or group nonsense
+TIMER MAX                              # ui:3 script:6 engine:6
+TIMER 1 1500                           # <<TIMER 1>> once, 1.5 s later
+TIMER 2 1000 1000                      # <<TIMER 2>> every second
+TIMER                                  # n:1 ... owner:ui / n:2 ... owner:ui
+TIMER 2 STOP                           # no more ticks
+TIMER ENGINE                           # ERR no engine
+LED                                    # ERR usage: LED colour
 FONT                                   # 1 DejaVu Sans Mono 24 (fw), 2 Liberation Serif 24 (prop)
 UI                                     # active:TELNET default:...
 UI DEFAULT                             # sys.ui=TELNET (boot default is now TELNET)
@@ -19,6 +29,8 @@ BL 100
 # ---------- rotation ----------
 CLS 0,40,90
 ROT 1                                  # W:320 H:172, screen unchanged
+ROT                                    # rot:1 W:320 H:172
+FDIR                                   # rw  1.2K name ... (ro red / rw green, size blue), then n files
 FBOX 0 0 40 10 255,255,255             # bar top-right of glass, running down
 ROT 4                                  # same as ROT 0
 FBOX 0 0 40 10 255,0,0                 # red bar top-left
@@ -279,6 +291,16 @@ ANSI                                   # print.uart:1 print.usb:1 print.telnet:1
 ANSI DEBUG TELNET 1                    # ERR usage: ANSI DEBUG ALL|UART|USB 0|1
 PRINT "\i3yellow\i8 plain \p4blue paper\ip"   # coloured where <if>.ansi.ui is 1
 PRINT "\ix"                            # ERR bad colour escape \ix ...
+PRINT "a # b"                          # a # b ('#' inside quotes is text)
+PRINTG "7-8-9"                         # ,-+-. (ascii) / a box top (utf8)
+PRINT "x\g<y"                          # x<y (ascii) / an arrow (utf8)
+GFX                                    # uart:ascii usb:ascii telnet:ascii web:utf8 ble:ascii
+PRINTG "\iy7-9\ip"                      # yellow ,-. (ascii) / box top (utf8)
+GFX MODE utf8:nope                     # ERR no table utf8:nope in /sys/graphics.cfg
+GFX SHOW demo                          # MAP Obelisk MAP2 panel
+GFX SHOW demo map2                     # a small box (any corner style -> the UI's table)
+GFX SHOW demo nosuch                   # ERR no section nosuch
+GFX SHOW nofile                        # ERR file not found: /images/nofile.gfx
 # now press the buttons: <<BTN n ...>> messages arrive between replies
 
 # ---------- end ----------

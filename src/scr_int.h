@@ -16,7 +16,7 @@ typedef enum {
 	K_CMD, K_LET, K_INCR, K_GET, K_VARS, K_DEL, K_INS,
 	K_IF, K_ELIF, K_ELSE, K_END, K_LOOP, K_BREAK, K_NEXT,
 	K_SWITCH, K_CASE, K_GOTO, K_LABEL, K_EXIT, K_FN, K_RETURN, K_CALL,
-	K_ON, K_ONERROR, K_TRACE, K_PRINT, K_DEBUG, K_RNG, K_TIMER,
+	K_ON, K_ONERROR, K_TRACE, K_PRINT, K_PRINTG, K_DEBUG, K_RNG, K_TIMER,
 	K_WAIT, K_INPUT, K_BPT, K_ACC, K_GYR, K_STACK, K_CONST,
 	K_CONSOLE, K_PAUSE, K_INK, K_PAPER,
 	K_VARSIO, K_FWRITE, K_FREAD, K_FTELL, K_FSEEK, K_FCLOSE, K_FILES,
@@ -216,7 +216,7 @@ const char *scrSubst(const char *s, int mode, char quote);	/* arena */
  * escaped, "\$" kept (the command does quotes and escapes) */
 enum { SUB_CMD, SUB_TEXT, SUB_PLAIN, SUB_RAW };
 const char *scrUnquote(const char *in);		/* arena; fails on bad quotes */
-char *scrUnescape(const char *s);		/* \n \\ \# \$ \i.. \p.. (ANSI); \1..\9 dropped; arena copy */
+char *scrUnescape(const char *s);		/* \n \\ \# \$ \i.. \p.. (ANSI) \gX (glyph); \1..\9 dropped; arena copy */
 scrVal_t scrReadVarRef(const char **pp);	/* $x $$x $.x ${..} [n] at *pp */
 bool  scrConstFind(const char *name, int len, const char **val);
 bool  scrConstText(const char *name, int len);	/* a quoted (text) constant */

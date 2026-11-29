@@ -30,7 +30,7 @@
             <Keywords name="Folders in comment, open"></Keywords>
             <Keywords name="Folders in comment, middle"></Keywords>
             <Keywords name="Folders in comment, close"></Keywords>
-            <Keywords name="Keywords1">LET GET VARS DEL INS IF ELIF ELSE END LOOP TO STEP WHILE TIMES FOREVER BREAK NEXT SWITCH GOTO EXIT FN RETURN CALL INSERT ON OFF ONERROR TRACE PRINT DEBUG FWRITE FREAD FTELL FSEEK FCLOSE RNG TIMER BPT! WAIT INPUT INK PAPER</Keywords>
+            <Keywords name="Keywords1">LET GET VARS DEL INS IF ELIF ELSE END LOOP TO STEP WHILE TIMES FOREVER BREAK NEXT SWITCH GOTO EXIT FN RETURN CALL INSERT ON OFF ONERROR TRACE PRINT PRINTG DEBUG FWRITE FREAD FTELL FSEEK FCLOSE RNG TIMER BPT! WAIT INPUT INK PAPER</Keywords>
             <Keywords name="Keywords2">START SET OFFS TAG EOL EVENT STOP CONT TRNG PRNG SAVE LOAD ALL NOW</Keywords>
             <Keywords name="Keywords3">INT ROUND ABS MIN MAX SQRT SIN COS ATAN2 LEN UPPER LOWER MID FIND RND</Keywords>
             <Keywords name="Keywords4">AND OR</Keywords>

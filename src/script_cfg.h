@@ -13,7 +13,7 @@
 #define SCR_NAME_MAX		15		/* variable / function / label / constant */
 #define SCR_VAL_MAX		512		/* value length (longer text is cut) */
 #define SCR_EVQ			16		/* event queue */
-#define SCR_TIMERS		4
+#define SCR_TIMERS		6	/* = TIMER_MAX_SCRIPT (timer.h) */
 #define SCR_CONSTS		32
 #define SCR_FNAME_MAX		31		/* script / data file name, without extension */
 #define SCR_SYS_PREFIX		"/sys/"		/* system scripts: /sys/name (SD:/sys/name.s) */

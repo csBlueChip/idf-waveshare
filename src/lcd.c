@@ -206,10 +206,19 @@ esp_err_t lcdInit(void)
 	ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "display on");
 	ESP_RETURN_ON_ERROR(lcdBacklight(nvGetInt("scr.bl")), TAG, "backlight");
 
-	ESP_RETURN_ON_ERROR(cmdRegister("CLS", 1, 1, lcdCmdCls, "CLS colour  clear screen (r,g,b or RRGGBB)"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("ROT", 0, 1, lcdCmdRot, "ROT [n]  drawing rotation (n mod 4); alone: rot:n"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("BL", 1, 1, lcdCmdBl, "BL n  backlight level 0..scr.bl.steps (0 = off; perceptual steps)"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("SCR", 1, 4, lcdCmdScr, "SCR AUTO 0|1 | UPD | SHOT [name] [-f] | TR|TRP [name args|CUT|NONE] | FLIP [P|L|PL|NONE]"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("CLS", CMD_G_SCREEN, 1, 1, lcdCmdCls, "CLS colour - clear screen (r,g,b or RRGGBB)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("ROT", CMD_G_SCREEN, 0, 1, lcdCmdRot, "ROT - current rotation and size (rot:n W:w H:h)\n"
+	                                                                      "ROT n - drawing rotation (n mod 4)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("BL", CMD_G_SCREEN, 1, 1, lcdCmdBl, "BL n - backlight 0..scr.bl.steps (0 = off)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("SCR", CMD_G_SCREEN, 1, 4, lcdCmdScr, "SCR AUTO 0|1 - update after every command\n"
+	                                                                      "SCR UPD - update now\n"
+	                                                                      "SCR SHOT [name] [-f] - screenshot to /scrshots (-f: overwrite)\n"
+	                                                                      "SCR TR - show transitions\n"
+	                                                                      "SCR TR name args|CUT|NONE - one-shot transition\n"
+	                                                                      "SCR TRP - show persistent transition\n"
+	                                                                      "SCR TRP name args|CUT|NONE - persistent transition\n"
+	                                                                      "SCR FLIP - show flip setting\n"
+	                                                                      "SCR FLIP P|L|PL|NONE - device upside down"), TAG, "cmd");
 	ESP_RETURN_ON_ERROR(cmdSetPostHook(lcdAfterCommand), TAG, "hook");
 
 	ESP_LOGI(TAG, "ready %ux%u", s_w, s_h);
@@ -999,7 +1008,7 @@ static esp_err_t lcdShowScreen(cmdReply_t reply)
 	lcdTextColours(&fg, &bg);
 
 	char text[32];
-	snprintf(text, sizeof(text), "W:%u\nH:%u\n", s_w, s_h);
+	snprintf(text, sizeof(text), "W:%u H:%u\n", s_w, s_h);
 
 	ESP_RETURN_ON_ERROR(lcdFill(bg), TAG, "fill");
 //	ESP_RETURN_ON_ERROR(lcdDrawText(NULL, LCD_TEXT_MARGIN, LCD_TEXT_MARGIN, text, fg, bg), TAG, "text");
@@ -1049,8 +1058,8 @@ static const char *lcdCmdRot(int argc, char *argv[], cmdReply_t reply)
 {
 	uint8_t rot;
 	if (argc == 0) {
-		char text[16];
-		snprintf(text, sizeof(text), "rot:%u\n", s_rot);
+		char text[40];
+		snprintf(text, sizeof(text), "rot:%u W:%u H:%u\n", s_rot, s_w, s_h);
 		reply(text);
 		return NULL;
 	}
@@ -1062,7 +1071,7 @@ static const char *lcdCmdRot(int argc, char *argv[], cmdReply_t reply)
 	}
 
 	char text[32];
-	snprintf(text, sizeof(text), "W:%u\nH:%u\n", s_w, s_h);
+	snprintf(text, sizeof(text), "W:%u H:%u\n", s_w, s_h);
 	reply(text);					/* screen is left as it is */
 	return NULL;
 }

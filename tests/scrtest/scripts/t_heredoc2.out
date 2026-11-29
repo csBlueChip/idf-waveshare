@@ -1,0 +1,2 @@
+<<SCRIPT t_heredoc2 ERR t_heredoc2:3: heredoc END not closed>>
+[result ERROR]

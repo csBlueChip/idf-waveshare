@@ -122,8 +122,19 @@ esp_err_t btnInit(void)
 	if (xTaskCreate(btnTask, "btn", BTN_TASK_STACK, NULL, BTN_TASK_PRIO, NULL) != pdPASS) {
 		return ESP_ERR_NO_MEM;
 	}
-	return cmdRegister("BTN", 0, 5, btnCmd,
-	                   "BTN [n|* | n s l d [TACT|TOUCH]] | BTN LIST | BTN [n|*] SET deb|long|dbl|rpt ms | BTN [n|*] RESET | BTN CAL");
+	return cmdRegister("BTN", CMD_G_HARDWARE, 0, 5, btnCmd,
+	                   "BTN - global timings and active buttons\n"
+	                   "BTN n - one button\n"
+	                   "BTN * - every button\n"
+	                   "BTN LIST - the enabled buttons\n"
+	                   "BTN n s l d [TACT|TOUCH] - enable button n (0 0 0: disable)\n"
+	                   "BTN SET deb|long|dbl|rpt ms - global timing\n"
+	                   "BTN n SET deb|long|dbl|rpt ms - one button's timing\n"
+	                   "BTN * SET deb|long|dbl|rpt ms - every active button's timing\n"
+	                   "BTN RESET - every button off, timings from NV\n"
+	                   "BTN n RESET - button n off\n"
+	                   "BTN * RESET - every button off\n"
+	                   "BTN CAL - recalibrate touch pads");
 }
 
 /* ================= Event sources (ISR context) ================= */

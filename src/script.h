@@ -94,6 +94,11 @@ bool scriptUsbRx(const uint8_t *data, size_t len);
 /* True when called from the script task (a command run by a script). */
 bool scriptIsCaller(void);
 
+/* Script timer n ticked (one queued TIMER n [cnt] event, merged) / was
+ * stopped or restarted (its queued ticks go). timer_esp.c. */
+void scriptTimerTick(int n);
+void scriptTimerDrop(int n);
+
 /* name is a system script name ("/sys/..."). */
 bool scriptIsSys(const char *name);
 

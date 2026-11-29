@@ -17,6 +17,7 @@
 #include "cmd.h"
 #include "sd.h"
 #include "sys.h"
+#include "glyph.h"
 
 static const char *TAG = "nv";
 
@@ -61,6 +62,7 @@ static const char *nvChkGcal(const char *in, int min, int max, char *out);
 static bool        nvPinOk(int g);
 static const char *nvCrossIp(char (*vals)[NV_VAL_MAX]);
 static const char *nvCrossPins(char (*vals)[NV_VAL_MAX]);
+static const char *nvChkGfx(const char *in, int min, int max, char *out);
 static const char *nvCrossBl(char (*vals)[NV_VAL_MAX]);
 
 static const nvKey_t s_keys[] = {
@@ -86,6 +88,10 @@ static const nvKey_t s_keys[] = {
 	{ "ble.ansi.ui",      "0",             nvChkInt,   0,   1,     0 },
 	{ "uart.ansi.con",    "1",             nvChkInt,   0,   1,     0 },
 	{ "usb.ansi.con",     "1",             nvChkInt,   0,   1,     0 },
+	{ "uart.gfx.ui",      "ascii",         nvChkGfx,   0,   0,     0 },
+	{ "usb.gfx.ui",       "ascii",         nvChkGfx,   0,   0,     0 },
+	{ "telnet.gfx.ui",    "ascii",         nvChkGfx,   0,   0,     0 },
+	{ "ble.gfx.ui",       "ascii",         nvChkGfx,   0,   0,     0 },
 	{ "web.name",         "",              nvChkText,  0,   32,    0 },
 	{ "web.port",         "80",            nvChkInt,   1,   65535, 0 },
 	{ "web.captive",      "1",             nvChkInt,   0,   1,     0 },
@@ -198,8 +204,15 @@ esp_err_t nvInit(void)
 		strcpy(s_val[nvFind("scr.bl")], s_val[nvFind("scr.bl.steps")]);
 	}
 
-	return cmdRegister("NV", 1, NV_CMD_ARGS, nvCmd,
-	                   "NV SET key value|g1 g2 .. | GET [key] | RESET [key] | EXPORT name | IMPORT name");
+	return cmdRegister("NV", CMD_G_SYSTEM, 1, NV_CMD_ARGS, nvCmd,
+	                   "NV GET - all settings\n"
+	                   "NV GET key|prefix - one setting / every key starting with prefix\n"
+	                   "NV SET key value|* - check and store (* = default)\n"
+	                   "NV SET btn.gpio g1 g2 .. - the button GPIO list\n"
+	                   "NV RESET - all settings to default\n"
+	                   "NV RESET key - one setting to default\n"
+	                   "NV EXPORT name - write /sys/name.nvram\n"
+	                   "NV IMPORT name - load /sys/name.nvram");
 }
 
 const char *nvGet(const char *key)
@@ -355,6 +368,16 @@ static const char *nvChkText(const char *in, int min, int max, char *out)
 	if (!ok) {
 		snprintf(msg, sizeof(msg), "must be %d..%d chars, no spaces, ':' or '|'", min, max);
 		return msg;
+	}
+	strcpy(out, in);
+	return NULL;
+}
+
+/* Text graphics table: ascii | dec | utf8 | utf8:variant (glyph.c). */
+static const char *nvChkGfx(const char *in, int min, int max, char *out)
+{
+	if (!glyphNameOk(in)) {
+		return "must be ascii | dec | utf8 | utf8:variant (variant 1..26: letters, digits, . _ -)";
 	}
 	strcpy(out, in);
 	return NULL;

@@ -161,6 +161,19 @@ esp_err_t telnetSend(const uint8_t *data, size_t len)
 	return err;
 }
 
+esp_err_t telnetSendRaw(const uint8_t *data, size_t len)
+{
+	esp_err_t err = ESP_OK;
+	xSemaphoreTake(s_txLock, portMAX_DELAY);
+	if (s_clientFd < 0) {
+		err = ESP_ERR_INVALID_STATE;
+	} else if (len > 0 && telnetSendAll(s_clientFd, data, len) != 0) {
+		err = ESP_FAIL;
+	}
+	xSemaphoreGive(s_txLock);
+	return err;
+}
+
 /* ================= Internals ================= */
 
 static void telnetTask(void *arg)

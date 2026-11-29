@@ -15,6 +15,7 @@
 #include "driver/gpio.h"
 #include "esp_timer.h"
 #include "esp_attr.h"
+#include "esp_app_desc.h"
 
 #include "ble_serial.h"
 #include "cmd.h"
@@ -26,11 +27,14 @@
 #include "uiscr.h"
 #include "log.h"
 #include "script.h"
+#include "glyph.h"
 #include "imu.h"
 #include "fm.h"
 #include "usbdisk.h"
 #include "reset.h"
 #include "sd.h"
+#include "uimir.h"
+#include "timer_esp.h"
 
 static const char *TAG = "ui";
 
@@ -83,6 +87,8 @@ typedef struct {
 static QueueHandle_t     s_rxQueue;
 static SemaphoreHandle_t s_switchLock;
 static SemaphoreHandle_t s_sendLock;	/* whole messages: replies vs button events */
+static volatile int      s_textWait;	/* uiSendText calls waiting for s_sendLock */
+static volatile int64_t  s_textLastMs;	/* when uiSendText last sent */
 static volatile uiIf_t   s_active = UI_NONE;
 static volatile uint32_t s_session;
 static volatile bool     s_switching;
@@ -104,7 +110,7 @@ static int64_t           s_rstArmedAt;	/* poll: first long press released (ms) *
 static volatile bool     s_rstBusy;	/* main task is carrying it out */
 
 /* EVENTS: which <<src ...>> messages the client receives (this boot) */
-static const char *const s_evNames[] = { "BTN", "IMU", "UI", "SYS", "SCRIPT" };
+static const char *const s_evNames[] = { "BTN", "IMU", "UI", "SYS", "SCRIPT", "TIMER" };
 #define UI_EV_SOURCES		(int)(sizeof(s_evNames) / sizeof(s_evNames[0]))
 static volatile uint8_t  s_evMute;	/* bit i set = s_evNames[i] muted */
 
@@ -187,9 +193,13 @@ esp_err_t uiInit(void)
 	}
 	uiScrBoot();					/* black, backlight, boot square */
 
-	err = cmdRegister("UI", 0, 2, uiCmd, "UI [BLE|TELNET|WEB|UART|USB|MSC] [DEFAULT] | UI DEFAULT  show / switch / boot default");
+	err = cmdRegister("UI", CMD_G_CONSOLE, 0, 2, uiCmd, "UI - show the interfaces\n"
+	                                                    "UI BLE|TELNET|WEB|UART|USB|MSC - switch\n"
+	                                                    "UI BLE|TELNET|WEB|UART|USB|MSC DEFAULT - switch, and make it the boot default\n"
+	                                                    "UI DEFAULT - the current interface becomes the boot default");
 	if (err == ESP_OK) {
-		err = cmdRegister("EVENTS", 0, 2, uiCmdEvents, "EVENTS [BTN|IMU|UI|SYS|SCRIPT|ALL 0|1]  events sent to the client");
+		err = cmdRegister("EVENTS", CMD_G_CONSOLE, 0, 2, uiCmdEvents, "EVENTS - which events the client receives\n"
+		                                                              "EVENTS BTN|IMU|UI|SYS|SCRIPT|TIMER|ALL 0|1 - unmute / mute a source");
 	}
 	return err;
 }
@@ -303,6 +313,10 @@ void uiReadLine(char *line, size_t max)
 				memcpy(line, s_line, s_lineLen);
 				line[s_lineLen] = '\0';
 				s_lineLen = 0;
+				if ((s_active == UI_BLE || s_active == UI_TELNET || s_active == UI_UART || s_active == UI_USB) &&
+				    uimirLine(line)) {
+					continue;			/* <<SCR ON|OFF>>: the LCD mirror, not a command */
+				}
 				return;
 			}
 		}
@@ -345,14 +359,37 @@ void uiSendText(const char *text)
 	if (uiEvMuted(text)) {
 		return;						/* EVENTS src 0 */
 	}
-	if (ansiHas(text) && !uiAnsi(s_active)) {		/* colour off: send it plain */
-		plain = strdup(text);
-		if (plain) {
-			len  = ansiStrip(plain);
-			text = plain;
+	char *gl = glyphApply(text, s_active);			/* glyph markers -> this UI's table */
+	if (gl) {
+		text = gl;
+		len  = strlen(text);
+	} else if (ansiGlyphHas(text) && (plain = strdup(text)) != NULL) {
+		ansiGlyphPlain(plain);				/* no memory for the table: ASCII */
+		text = plain;
+	}
+	if (memchr(text, UIMIR_START, len)) {			/* the mirror frame start: never in text */
+		char *p = strdup(text);
+		if (p) {
+			for (char *q = p; (q = memchr(q, UIMIR_START, len - (q - p))) != NULL; q++) {
+				*q = '?';
+			}
+			free(plain);
+			plain = p;
+			text  = plain;
 		}
 	}
+	if (ansiHas(text) && !uiAnsi(s_active)) {		/* colour off: send it plain */
+		char *p = strdup(text);
+		if (p) {
+			free(plain);
+			plain = p;
+			len   = ansiStrip(plain);
+			text  = plain;
+		}
+	}
+	__atomic_add_fetch(&s_textWait, 1, __ATOMIC_SEQ_CST);
 	xSemaphoreTake(s_sendLock, portMAX_DELAY);
+	__atomic_sub_fetch(&s_textWait, 1, __ATOMIC_SEQ_CST);
 	switch (s_active) {
 	case UI_BLE:    err = bleSend((const uint8_t *)text, len); break;
 	case UI_TELNET: err = telnetSend((const uint8_t *)text, len); break;
@@ -361,10 +398,41 @@ void uiSendText(const char *text)
 	case UI_USB:    serWrite(SER_USB, text, len, true); err = ESP_OK; break;
 	default:        err = ESP_OK; break;
 	}
+	s_textLastMs = esp_timer_get_time() / 1000;
 	xSemaphoreGive(s_sendLock);
 	free(plain);
+	free(gl);
 	if (err != ESP_OK) {
 		ESP_LOGW(TAG, "reply not sent (%s)", esp_err_to_name(err));
+	}
+}
+
+esp_err_t uiSendRaw(uiIf_t ui, const uint8_t *data, size_t len, bool text)
+{
+	esp_err_t err = ESP_ERR_INVALID_STATE;
+	xSemaphoreTake(s_sendLock, portMAX_DELAY);
+	if (ui == s_active) {
+		switch (ui) {
+		case UI_BLE:  err = bleSend(data, len); break;
+		case UI_TELNET: err = text ? telnetSend(data, len) : telnetSendRaw(data, len); break;
+		case UI_UART: err = serWrite(SER_UART, (const char *)data, len, text) ? ESP_OK : ESP_FAIL; break;
+		case UI_USB:  err = serWrite(SER_USB, (const char *)data, len, text) ? ESP_OK : ESP_FAIL; break;
+		default:      break;
+		}
+	}
+	xSemaphoreGive(s_sendLock);
+	return err;
+}
+
+void uiTextQuiet(int gapMs, int maxMs)
+{
+	int64_t start = esp_timer_get_time() / 1000;
+	for (;;) {
+		int64_t now = esp_timer_get_time() / 1000;
+		if (now - start >= maxMs || (s_textWait == 0 && now - s_textLastMs >= gapMs)) {
+			return;
+		}
+		vTaskDelay(pdMS_TO_TICKS(10));
 	}
 }
 
@@ -457,7 +525,10 @@ static void uiFeed(uiIf_t src, const uint8_t *data, size_t len)
 
 static void uiNewSession(void)
 {
+	uimirStop();					/* serial / BLE LCD mirror: opt in again */
+	timerSessionEnd();				/* the UI's timers go with the session */
 	s_session = s_session + 1;
+	glyphSessionEnd();				/* GFX MODE ends with the session */
 }
 
 static esp_err_t uiStart(uiIf_t ifc)
@@ -629,6 +700,7 @@ static void uiEvent(uint8_t kind)
 		if (s_client) {
 			s_client = false;
 			uiSend("<<UI DISCONNECT>>\n");	/* no client to see it: for scripts */
+			glyphSessionEnd();
 			scriptClientGone();		/* RUN script: wait (ON UI) or stop */
 		}
 		scriptWaitEnd();			/* UI switch during a Wait screen: onWait after */
@@ -641,7 +713,11 @@ static void uiEvent(uint8_t kind)
 	case UI_EV_CONNECT:
 		esp_timer_stop(s_bootPoll);
 		s_client = true;
-		uiSend("<<UI CONNECT>>\n");		/* the client's first message */
+		{
+			char m[64];			/* the client's first message, with the firmware version */
+			snprintf(m, sizeof(m), "<<UI CONNECT fw:%s>>\n", esp_app_get_description()->version);
+			uiSend(m);
+		}
 		scriptWaitEnd();			/* onWait instead exits, after runs */
 		if (fmActive() || !scriptConnectRuns()) {
 			imuOrientSet(IMU_OR_P, true);		/* splash default (else onConnect before) */
@@ -1193,7 +1269,7 @@ static const char *uiCmdEvents(int argc, char *argv[], cmdReply_t reply)
 	}
 	int on;
 	if (argc != 2 || !cmdParseInt(argv[1], 0, 1, &on)) {
-		return "usage: EVENTS [BTN|IMU|UI|SYS|SCRIPT|ALL 0|1]";
+		return "usage: EVENTS [BTN|IMU|UI|SYS|SCRIPT|TIMER|ALL 0|1]";
 	}
 	uint8_t bits = 0;
 	if (strcasecmp(argv[0], "ALL") == 0) {
@@ -1206,7 +1282,7 @@ static const char *uiCmdEvents(int argc, char *argv[], cmdReply_t reply)
 		}
 	}
 	if (!bits) {
-		return "usage: EVENTS [BTN|IMU|UI|SYS|SCRIPT|ALL 0|1]";
+		return "usage: EVENTS [BTN|IMU|UI|SYS|SCRIPT|TIMER|ALL 0|1]";
 	}
 	s_evMute = on ? (s_evMute & ~bits) : (s_evMute | bits);
 	return NULL;

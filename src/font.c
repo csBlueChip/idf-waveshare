@@ -20,7 +20,8 @@ static const char *fontCmd(int argc, char *argv[], cmdReply_t reply);
 
 esp_err_t fontInit(void)
 {
-	return cmdRegister("FONT", 0, 1, fontCmd, "FONT [n]  list fonts / details of font n");
+	return cmdRegister("FONT", CMD_G_TEXTBOX, 0, 1, fontCmd, "FONT - list fonts\n"
+	                                                         "FONT n - details of font n");
 }
 
 int fontCount(void)

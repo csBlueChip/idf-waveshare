@@ -30,3 +30,6 @@ void telnetDropClient(void);
 
 /* Send text to the connected client. ESP_ERR_INVALID_STATE if none. */
 esp_err_t telnetSend(const uint8_t *data, size_t len);
+
+/* Send data exactly as it is (no "\r\n", no IAC doubling): LCD mirror frames. */
+esp_err_t telnetSendRaw(const uint8_t *data, size_t len);

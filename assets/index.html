@@ -44,6 +44,7 @@
 	#mcv { display: block; background: #000; }
 	#mgrip { position: absolute; left: 0; bottom: 0; width: 14px; height: 14px; cursor: nesw-resize;
 	         touch-action: none; }	/* invisible: the pointer shows it */
+	@media (pointer: coarse) { #mgrip { width: 36px; height: 36px; } }	/* a finger-sized corner on touch screens */
 	#mir.rolled #mcv, #mir.rolled #mgrip { display: none; }
 	/* F1 key list */
 	#keys { position: fixed; inset: 0; display: none; z-index: 10; align-items: center; justify-content: center;
@@ -57,14 +58,15 @@
 <body>
 <div id="out"><div id="log"></div></div>
 <div id="hlist"></div>
-<div id="mir"><div id="mbar"><span id="mrot">LCD</span>
+<div id="mir"><div id="mbar"><span id="mrot">Mirror</span>
 	<button id="mroll" title="roll up / down">^</button></div>
 	<canvas id="mcv"></canvas><div id="mgrip" title="resize"></div></div>
 <div id="keys"><div><b>Keys</b> <span style="color:#888">(F1 or Esc closes)</span><table>
 	<tr><td class="k">Enter</td><td>send the line</td></tr>
-	<tr><td class="k">Up / Down</td><td>previous / next line from the history</td></tr>
+	<tr><td class="k">Up / Down</td><td>previous / next line from the history (a repeated line moves to
+		the end; a line starting with a space is sent but not kept)</td></tr>
 	<tr><td class="k">^ button</td><td>history list (tap a line to use it)</td></tr>
-	<tr><td class="k">LCD (top right)</td><td>screen mirror: v / ^ rolls it down / up (rolled up: nothing
+	<tr><td class="k">Mirror (top right)</td><td>screen mirror: v / ^ rolls it down / up (rolled up: nothing
 		is sent), the bottom-left corner resizes it</td></tr>
 	<tr><td class="k">F1</td><td>this list</td></tr>
 	<tr><td class="k">Esc</td><td>close this list</td></tr>
@@ -318,8 +320,13 @@
 		}
 		add("$ " + line + "\n", "cmd");
 		ws.send(line);
-		hist.push(line);
-		saveHist();
+		if (line.charAt(0) !== " ") {		/* leading space: not kept */
+			for (var i = hist.length - 1; i >= 0; i--) {
+				if (hist[i] === line) hist.splice(i, 1);	/* a repeat moves to the end */
+			}
+			hist.push(line);
+			saveHist();
+		}
 		pos = hist.length;
 		draft = "";
 		inp.value = "";
@@ -416,11 +423,11 @@
 	}
 	function mirSize() {
 		var land = mphys & 1, lw = land ? NH : NW, lh = land ? NW : NH;
-		var w = Math.max(80, Math.min(mst.w, window.innerWidth - 16));
+		/* mst.w = the portrait width: landscape keeps the same scale */
+		var w = Math.max(80, Math.min(mst.w * lw / NW, window.innerWidth - 16));
 		mcv.width = lw; mcv.height = lh;
 		mcv.style.width = w + "px";
 		mcv.style.height = Math.round(w * lh / lw) + "px";
-		mrot.textContent = "LCD ROT " + mphys;
 		mirDraw();
 	}
 	function mirDraw() {
@@ -461,7 +468,10 @@
 		e.preventDefault();
 		var x0 = e.clientX, w0 = mcv.offsetWidth;
 		mgrip.setPointerCapture(e.pointerId);
-		mgrip.onpointermove = function (m) { mst.w = w0 + (x0 - m.clientX); mirSize(); };
+		mgrip.onpointermove = function (m) {
+			mst.w = (w0 + (x0 - m.clientX)) * NW / ((mphys & 1) ? NH : NW);	/* back to the portrait width */
+			mirSize();
+		};
 		mgrip.onpointerup = function () { mgrip.onpointermove = mgrip.onpointerup = null; mirSave(); };
 	};
 	window.addEventListener("resize", mirSize);

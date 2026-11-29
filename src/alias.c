@@ -46,8 +46,11 @@ esp_err_t aliasInit(void)
 	if (!s_lock) {
 		return ESP_ERR_NO_MEM;
 	}
-	esp_err_t err = cmdRegisterRaw("ALIAS", aliasCmd,
-	                               "ALIAS [ADD name text | DEL name | LOAD]  UI shortcuts (/sys/alias.cfg)");
+	esp_err_t err = cmdRegisterRaw("ALIAS", CMD_G_CONSOLE, aliasCmd,
+	                               "ALIAS - list aliases\n"
+	                               "ALIAS ADD name text - add / replace an alias (/sys/alias.cfg)\n"
+	                               "ALIAS DEL name - remove an alias\n"
+	                               "ALIAS LOAD - read /sys/alias.cfg again");
 	if (err == ESP_OK) {
 		aliasLoad(NULL);
 	}

@@ -1,0 +1,2 @@
+<<SCRIPT t_heredoc4 ERR t_heredoc4:7: $b is not in VARS>>
+[result ERROR]

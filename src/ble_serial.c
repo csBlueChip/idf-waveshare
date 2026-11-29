@@ -20,6 +20,12 @@ static const char *TAG = "ble";
 #define BLE_ATT_MAX_VALUE   512   /* max ATT attribute length */
 #define BLE_NOTIFY_RETRIES  20
 #define BLE_NOTIFY_RETRY_MS 10
+/* Throughput (LCD mirror): asked of the phone after connect; it may refuse */
+#define BLE_ITVL_MIN        6   /* 7.5 ms (1.25 ms units) */
+#define BLE_ITVL_MAX        12  /* 15 ms */
+#define BLE_SUP_TIMEOUT     400 /* 4 s (10 ms units) */
+#define BLE_DATA_LEN        251 /* link-layer packet payload */
+#define BLE_DATA_TIME       2120 /* us for one such packet */
 
 /* ---------- NUS UUIDs (little-endian byte order) ---------- */
 static const ble_uuid128_t s_nusSvcUuid = BLE_UUID128_INIT(
@@ -46,6 +52,7 @@ static volatile bool        s_disabled;	/* bleDisable() called: no advertising u
 static bool                 s_reported;	/* connect reported to the UI (first TX subscribe) */
 
 /* ---------- Forward decls ---------- */
+static void bleFast(uint16_t conn);
 static int  bleGattAccess(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg);
 static int  bleGapEvent(struct ble_gap_event *event, void *arg);
 static void bleOnSync(void);
@@ -281,6 +288,28 @@ static int bleGattAccess(uint16_t conn, uint16_t attr, struct ble_gatt_access_ct
 	return 0;
 }
 
+/* Ask for a faster link: short connection interval, 251-byte packets, 2M PHY.
+ * Each is a request; the phone decides (failures only logged). */
+static void bleFast(uint16_t conn)
+{
+	struct ble_gap_upd_params p = {
+		.itvl_min = BLE_ITVL_MIN, .itvl_max = BLE_ITVL_MAX, .latency = 0,
+		.supervision_timeout = BLE_SUP_TIMEOUT,
+	};
+	int rc = ble_gap_update_params(conn, &p);
+	if (rc != 0) {
+		ESP_LOGI(TAG, "conn params request: %d", rc);
+	}
+	rc = ble_gap_set_data_len(conn, BLE_DATA_LEN, BLE_DATA_TIME);
+	if (rc != 0) {
+		ESP_LOGI(TAG, "data length request: %d", rc);
+	}
+	rc = ble_gap_set_prefered_le_phy(conn, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_2M_MASK, BLE_GAP_LE_PHY_CODED_ANY);
+	if (rc != 0) {
+		ESP_LOGI(TAG, "2M PHY request: %d", rc);
+	}
+}
+
 static int bleGapEvent(struct ble_gap_event *event, void *arg)
 {
 	switch (event->type) {
@@ -297,6 +326,7 @@ static int bleGapEvent(struct ble_gap_event *event, void *arg)
 			} else {
 				ESP_LOGI(TAG, "connected (handle %d) - waiting for TX subscribe", s_connHandle);
 			}
+			bleFast(s_connHandle);
 			/* the UI hears about it on the first TX subscribe: a client that never
 			 * subscribes (e.g. a phone's Bluetooth menu) gets no splash / <<UI CONNECT>> */
 		} else {
@@ -337,6 +367,18 @@ static int bleGapEvent(struct ble_gap_event *event, void *arg)
 
 	case BLE_GAP_EVENT_MTU:
 		ESP_LOGI(TAG, "MTU %d", event->mtu.value);
+		break;
+
+	case BLE_GAP_EVENT_CONN_UPDATE: {
+		struct ble_gap_conn_desc d;
+		if (event->conn_update.status == 0 && ble_gap_conn_find(event->conn_update.conn_handle, &d) == 0) {
+			ESP_LOGI(TAG, "interval %d.%02d ms", d.conn_itvl * 5 / 4, d.conn_itvl * 125 % 100);
+		}
+		break;
+	}
+
+	case BLE_GAP_EVENT_PHY_UPDATE_COMPLETE:
+		ESP_LOGI(TAG, "PHY tx %d rx %d", event->phy_updated.tx_phy, event->phy_updated.rx_phy);
 		break;
 
 	default:

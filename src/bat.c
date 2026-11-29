@@ -49,7 +49,7 @@ esp_err_t batInit(void)
 	};
 	ESP_RETURN_ON_ERROR(adc_cali_create_scheme_curve_fitting(&caliCfg, &s_cali), TAG, "calibration");
 
-	return cmdRegister("BAT", 0, 0, batCmd, "BAT  battery voltage");
+	return cmdRegister("BAT", CMD_G_SENSORS, 0, 0, batCmd, "BAT - battery voltage");
 }
 
 esp_err_t batRead(float *volts)

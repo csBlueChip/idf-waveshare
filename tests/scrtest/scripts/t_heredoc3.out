@@ -1,0 +1,2 @@
+<<SCRIPT t_heredoc3 ERR t_heredoc3:2: heredoc: <<END must end its line>>
+[result ERROR]

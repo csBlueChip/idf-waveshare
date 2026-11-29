@@ -33,18 +33,18 @@ esp_err_t gfxInit(void)
 		cmdHandler_t  handler;
 		const char   *help;
 	} cmds[] = {
-		{ "PLOT",  3, gfxCmdPlot,       "PLOT x y colour" },
-		{ "LINE",  5, gfxCmdLine,       "LINE x1 y1 x2 y2 colour" },
-		{ "BOX",   5, gfxCmdBox,        "BOX x y w h colour" },
-		{ "FBOX",  5, gfxCmdFillBox,    "FBOX x y w h colour" },
-		{ "TRI",   7, gfxCmdTri,        "TRI x1 y1 x2 y2 x3 y3 colour" },
-		{ "FTRI",  7, gfxCmdFillTri,    "FTRI x1 y1 x2 y2 x3 y3 colour" },
-		{ "CIRC",  4, gfxCmdCircle,     "CIRC cx cy rad colour" },
-		{ "FCIRC", 4, gfxCmdFillCircle, "FCIRC cx cy rad colour" },
+		{ "PLOT",  3, gfxCmdPlot,       "PLOT x y colour - one pixel" },
+		{ "LINE",  5, gfxCmdLine,       "LINE x1 y1 x2 y2 colour - line" },
+		{ "BOX",   5, gfxCmdBox,        "BOX x y w h colour - rectangle" },
+		{ "FBOX",  5, gfxCmdFillBox,    "FBOX x y w h colour - filled rectangle" },
+		{ "TRI",   7, gfxCmdTri,        "TRI x1 y1 x2 y2 x3 y3 colour - triangle" },
+		{ "FTRI",  7, gfxCmdFillTri,    "FTRI x1 y1 x2 y2 x3 y3 colour - filled triangle" },
+		{ "CIRC",  4, gfxCmdCircle,     "CIRC cx cy rad colour - circle" },
+		{ "FCIRC", 4, gfxCmdFillCircle, "FCIRC cx cy rad colour - filled circle" },
 	};
 
 	for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
-		ESP_RETURN_ON_ERROR(cmdRegister(cmds[i].name, cmds[i].nArgs, cmds[i].nArgs,
+		ESP_RETURN_ON_ERROR(cmdRegister(cmds[i].name, CMD_G_DRAW, cmds[i].nArgs, cmds[i].nArgs,
 		                                cmds[i].handler, cmds[i].help),
 		                    TAG, "register %s", cmds[i].name);
 	}

@@ -1,0 +1,90 @@
+[tables from card/sys/graphics.cfg]
+GFX LOAD
+OK
+ascii            ,-+-. +-+-+ `-+-' | # <>^v
+dec              <ESC>(0l<ESC>(B<ESC>(0q<ESC>(B<ESC>(0w<ESC>(B<ESC>(0q<ESC>(B<ESC>(0k<ESC>(B <ESC>(0t<ESC>(B<ESC>(0q<ESC>(B<ESC>(0n<ESC>(B<ESC>(0q<ESC>(B<ESC>(0u<ESC>(B <ESC>(0m<ESC>(B<ESC>(0q<ESC>(B<ESC>(0v<ESC>(B<ESC>(0q<ESC>(B<ESC>(0j<ESC>(B <ESC>(0x<ESC>(B <ESC>(0a<ESC>(B <>^v
+utf8             \xE2\x95\x94\xE2\x95\x90\xE2\x95\xA6\xE2\x95\x90\xE2\x95\x97 \xE2\x95\xA0\xE2\x95\x90\xE2\x95\xAC\xE2\x95\x90\xE2\x95\xA3 \xE2\x95\x9A\xE2\x95\x90\xE2\x95\xA9\xE2\x95\x90\xE2\x95\x9D \xE2\x95\x91 \xE2\x96\x92 \xE2\x86\x90\xE2\x86\x92\xE2\x86\x91\xE2\x86\x93
+utf8:sgl.thk.50  \xE2\x94\x8C\xE2\x94\x80\xE2\x94\xAC\xE2\x94\x80\xE2\x94\x90 \xE2\x94\x9C\xE2\x94\x80\xE2\x94\xBC\xE2\x94\x80\xE2\x94\xA4 \xE2\x94\x94\xE2\x94\x80\xE2\x94\xB4\xE2\x94\x80\xE2\x94\x98 \xE2\x94\x82 \xE2\x96\x92 \xE2\xAC\x85\xE2\x9E\xA1\xE2\xAC\x86\xE2\xAC\x87
+utf8:sgl.thn.25  \xE2\x94\x8C\xE2\x94\x80\xE2\x94\xAC\xE2\x94\x80\xE2\x94\x90 \xE2\x94\x9C\xE2\x94\x80\xE2\x94\xBC\xE2\x94\x80\xE2\x94\xA4 \xE2\x94\x94\xE2\x94\x80\xE2\x94\xB4\xE2\x94\x80\xE2\x94\x98 \xE2\x94\x82 \xE2\x96\x91 \xE2\x86\x90\xE2\x86\x92\xE2\x86\x91\xE2\x86\x93
+utf8:dbl.tri.75  \xE2\x95\x94\xE2\x95\x90\xE2\x95\xA6\xE2\x95\x90\xE2\x95\x97 \xE2\x95\xA0\xE2\x95\x90\xE2\x95\xAC\xE2\x95\x90\xE2\x95\xA3 \xE2\x95\x9A\xE2\x95\x90\xE2\x95\xA9\xE2\x95\x90\xE2\x95\x9D \xE2\x95\x91 \xE2\x96\x92 \xE2\x86\x90\xE2\x86\x92\xE2\x86\x91\xE2\x86\x93
+utf8:nope        \xE2\x95\x94\xE2\x95\x90\xE2\x95\xA6\xE2\x95\x90\xE2\x95\x97 \xE2\x95\xA0\xE2\x95\x90\xE2\x95\xAC\xE2\x95\x90\xE2\x95\xA3 \xE2\x95\x9A\xE2\x95\x90\xE2\x95\xA9\xE2\x95\x90\xE2\x95\x9D \xE2\x95\x91 \xE2\x96\x92 \xE2\x86\x90\xE2\x86\x92\xE2\x86\x91\xE2\x86\x93
+bogus            ,-+-. +-+-+ `-+-' | # <>^v
+GFX LOAD nofile
+file not found: /sys/nofile.cfg
+GFX LOAD bad1f
+> warning: line 2: 7=\x1F ignored (byte 0x1F (LCD mirror frames))
+OK
+GFX LOAD
+OK
+GFX MODE utf8:nope.name.longer.than.26chx
+name must be ascii | dec | utf8 | utf8:variant (max 26)
+GFX MODE utf8:dbl.thk.25
+OK
+GFX MODE utf8:nope
+no table utf8:nope in /sys/graphics.cfg
+GFX UART utf8:nope
+no table utf8:nope in /sys/graphics.cfg
+GFX MODE UTF8
+OK
+GFX MODE utf8:dbl.thk.25
+file not found: /sys/graphics.cfg
+GFX BLE dec
+OK
+[ansi text functions]
+ok {7}<ESC>[91mx<ESC>[91m{-}<ESC>[39m<ESC>[49m\i 
+|
+ok {7}{-}{9} \x \iq|
+bad colour escape \iq (\iN \ilN \pN \plN \ip; N 0..8 krgybmcwd)
+text too long
+ok {7}{-}
+\#$<ESC>[44m.<ESC>[39m<ESC>[49m\x|
+bad glyph escape \gq (\g + 7 8 9 4 5 6 1 2 3 - | # < > ^ v)
+[GFX SHOW]
+GFX SHOW test
+> MAP Obelisk MAP2 empty lines
+OK
+GFX SHOW test.gfx map
+> {7}{-}{9} plain $x $ # \
+> <ESC>[31m{1}{-}{3}<ESC>[39m red<ESC>[39m<ESC>[49m<ESC>[0m
+OK
+GFX SHOW test OBELISK
+> {7}{-}{9}
+> {|} {|} {#} not a comment
+> {1}{-}{3} 
+ x <ESC>[33mY<ESC>[39m<ESC>[49m<ESC>[39m<ESC>[49m<ESC>[0m
+OK
+GFX SHOW test map2
+> {7}{-}{9}{7}{-}{9}{7}{-}{9}{7}{-}{9}
+> {|} {|}{|} {|}{|} {|}{|} {|} {4}{5}{6}{4}{5}{6}
+> {1}{-}{3}{1}{-}{3}{1}{-}{3}{1}{-}{3}
+> {<}{>}{^}{v} {<}{>}{^}{v} {<}{>}{^}{v} {#}{#}{#} ?? ? /\ \ <ESC>[32mG<ESC>[39m<ESC>[49m<ESC>[39m<ESC>[49m<ESC>[0m
+OK
+GFX SHOW test EMPTY
+OK
+GFX SHOW test lines
+> [/other] is text here
+> # so is this
+> [txt|x]
+OK
+GFX SHOW test x
+no section x
+GFX SHOW test nosuch
+no section nosuch
+GFX SHOW nofile
+file not found: /images/nofile.gfx
+GFX SHOW ../sys/graphics.cfg
+bad file name
+GFX SHOW bad1 a
+line 1: [/open] missing
+GFX SHOW bad2 a
+line 2: not ASCII (only in utf8 sections)
+GFX SHOW bad3 a
+line 5: expected [txt|gfx|utf8|name], # comment or a blank line
+GFX SHOW bad4 a
+line 3: bad colour escape \iq (\iN \ilN \pN \plN \ip; N 0..8 krgybmcwd)
+GFX SHOW bad5 a
+line 1: expected [txt|gfx|utf8|name], # comment or a blank line
+[shipped demo.gfx]
+GFX SHOW demo
+> MAP Obelisk MAP2 panel
+OK

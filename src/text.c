@@ -83,15 +83,18 @@ static void        textReport(int n, const textBox_t *b, cmdReply_t reply);
 
 esp_err_t textInit(void)
 {
-	ESP_RETURN_ON_ERROR(cmdRegister("TBOX", 1, 8, textCmdBox,
-	                    "TBOX n [x y w lines [speed] [font] [lead]] | TBOX n SET x|y|w|l|s|d|f v"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("TSCRL", 2, 2, textCmdScrl, "TSCRL n 0|1  auto-scroll"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("TYX", 3, 3, textCmdYx, "TYX n line x  move cursor (line from 1, x pixels)"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegisterRaw("TEXT", textCmdText, "TEXT n text  {\\n, \\\\, \\#, \\$, \\1..9=font}"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegisterRaw("TLEN", textCmdLen, "TLEN n text  width in pixels (widest line)"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("TINK", 2, 2, textCmdInk, "TINK n colour|AUTO|NONE  text colour"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("TPAPER", 2, 2, textCmdPaper, "TPAPER n colour|AUTO|NONE  background colour"), TAG, "cmd");
-	ESP_RETURN_ON_ERROR(cmdRegister("TCLS", 1, 2, textCmdCls, "TCLS n [colour|AUTO]  clear box"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("TBOX", CMD_G_TEXTBOX, 1, 8, textCmdBox,
+	                    "TBOX n - report box n\n"
+	                    "TBOX n x y w lines [speed] [font] [lead] - define box n\n"
+	                    "TBOX n SET x|y|w|l|s|d|f v - change one property"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("TSCRL", CMD_G_TEXTBOX, 2, 2, textCmdScrl, "TSCRL n 0|1 - auto-scroll"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("TYX", CMD_G_TEXTBOX, 3, 3, textCmdYx, "TYX n line x - move cursor (line from 1, x pixels)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegisterRaw("TEXT", CMD_G_TEXTBOX, textCmdText, "TEXT n text - text (\\n \\\\ \\# \\$ \\1..\\9 font)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegisterRaw("TLEN", CMD_G_TEXTBOX, textCmdLen, "TLEN n text - width in pixels (widest line)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("TINK", CMD_G_TEXTBOX, 2, 2, textCmdInk, "TINK n colour|AUTO|NONE - text colour"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("TPAPER", CMD_G_TEXTBOX, 2, 2, textCmdPaper, "TPAPER n colour|AUTO|NONE - background colour"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("TCLS", CMD_G_TEXTBOX, 1, 2, textCmdCls, "TCLS n - clear box in its paper\n"
+	                                                                         "TCLS n colour|AUTO - set the paper, then clear the box"), TAG, "cmd");
 	return ESP_OK;
 }
 
@@ -597,6 +600,11 @@ static const char *textParseText(const char *args, textBox_t **pb, textChar_t *c
 		} else if (p[0] == '\\' && (p[1] == '\\' || p[1] == '#' || p[1] == '$')) {
 			chars[cnt++] = (textChar_t) { p[1], cur };
 			p++;
+		} else if (p[0] == '\\' && p[1] == 'g' && ansiGlyphMark(p[2])) {
+			chars[cnt++] = (textChar_t) { ansiGlyphAscii(ansiGlyphIndex((unsigned char)ansiGlyphMark(p[2]))), cur };
+			p += 2;					/* glyph: its ASCII on the LCD */
+		} else if (ansiGlyphIndex((unsigned char)*p) >= 0) {
+			chars[cnt++] = (textChar_t) { ansiGlyphAscii(ansiGlyphIndex((unsigned char)*p)), cur };
 		} else if (p[0] == '\\' && (p[1] == 'i' || p[1] == 'p') && ansiEscape(p + 1, sgr) > 0) {
 			p += ansiEscape(p + 1, sgr);		/* console colour: not on the LCD */
 		} else if (p[0] == ANSI_ESC && p[1] == '[') {
@@ -735,40 +743,13 @@ const char *textUnquote(const char *in, char *out, size_t n)
 const char *textUnescape(const char *in, char *out, size_t n)
 {
 	static EXT_RAM_BSS_ATTR char tmp[CMD_LINE_MAX * 4 + 1];	/* out may be in */
-	static char err[96];
-	size_t o = 0;
-
 	if (n == 0) {
 		return NULL;
 	}
-	for (const char *p = in; *p && o + 1 < sizeof(tmp); p++) {
-		if (p[0] == '\\' && p[1] == 'n') {
-			tmp[o++] = '\n';
-			p++;
-		} else if (p[0] == '\\' && (p[1] == '\\' || p[1] == '#' || p[1] == '$')) {
-			tmp[o++] = p[1];
-			p++;
-		} else if (p[0] == '\\' && p[1] >= '1' && p[1] <= '9') {
-			p++;					/* font: TEXT only */
-		} else if (p[0] == '\\' && (p[1] == 'i' || p[1] == 'p')) {
-			char sgr[ANSI_SEQ_MAX];
-			int  u = ansiEscape(p + 1, sgr);
-			if (u < 0) {
-				snprintf(err, sizeof(err), "bad colour escape \\%.3s (\\iN \\ilN \\pN \\plN \\ip; N 0..8 krgybmcwd)", p + 1);
-				return err;
-			}
-			size_t sl = strlen(sgr);
-			if (o + sl + 1 >= sizeof(tmp)) {
-				break;
-			}
-			memcpy(tmp + o, sgr, sl);
-			o += sl;
-			p += u;
-		} else {
-			tmp[o++] = *p;
-		}
+	const char *err = ansiUnescape(in, tmp, sizeof(tmp));
+	if (err) {
+		return err;
 	}
-	tmp[o] = '\0';
 	snprintf(out, n, "%s", tmp);
 	return NULL;
 }

@@ -1,7 +1,7 @@
 WAVEDEMO - Waveshare ESP32-S3-LCD-1.47B resource demo
 =====================================================
 
-Firmware 0.7.77, ESP-IDF v6.1. Command UI over BLE, telnet or web.
+Firmware 0.7.92, ESP-IDF v6.1. Command UI over BLE, telnet or web.
 
 
 1. UI
@@ -50,9 +50,17 @@ Rules:
                          \ip = \id\pd. Lower case only. They end with
                          the line. Bad ones (\ix, \iR, \ild): ERR. FAPP /
                          FWRITE drop them; TEXT / TLEN ignore them
-    '#' starts a comment even inside quotes: write \#.
+      glyph              (PRINT / DEBUG / FAPP / TEXT; text graphics)
+                         \gX, X a code: 7 8 9 / 4 5 6 / 1 2 3 corners,
+                         tees, cross (keypad layout), - | lines, #
+                         chequer, < > ^ v arrows. The UI draws it with
+                         its GFX table; the console, files and the LCD
+                         get the ASCII one. Bad X: ERR
+    '#' starts a comment, except inside quotes or as \#.
   - Max line 200 chars, max 18 arguments.
-  - All I/O is ASCII ('^' is used for degrees).
+  - All I/O is ASCII ('^' is used for degrees), except glyphs a UI's GFX
+    table sends (e.g. UTF-8 box drawing) and the utf8 sections GFX SHOW
+    reads (converted to glyphs).
   - The screen updates after every command (see SCR AUTO).
 
 
@@ -61,7 +69,16 @@ Rules:
 
 General
 
-  HELP                          list commands
+  HELP                          the groups, one line each: name, then its
+                                commands A-Z (SYSTEM CONSOLE OUTPUT FILE
+                                SCREEN DRAW TEXTBOX SENSORS HARDWARE
+                                SCRIPTS)
+  HELP group                    every form of the group's commands, A-Z,
+                                one line each: "form - what it does"
+  HELP command                  that command's forms. Colours: command,
+                                first keyword, other arguments, text
+                                (none where <dev>.ansi.ui is 0).
+                                ERR no command or group x
   ALIAS                         UI aliases, one name=text per line
   ALIAS ADD name text           add / replace an alias (stored in
                                 /sys/alias.cfg; quotes optional on both:
@@ -88,6 +105,48 @@ General
                                 block; each task's lowest free stack
   PRINT text                    reply text (text rules: section 1)
   DEBUG text                    text to the console, as dbgf()
+  PRINTG text                   reply text drawn: every code character
+                                (7 8 9 4 5 6 1 2 3 - | # < > ^ v, see
+                                glyph above) is a glyph; \n new line,
+                                \iN.. \pN.. colour (as PRINT), \x = x
+                                literally: PRINTG "|foo\|bar|"
+  GFX                           text graphics table per UI:
+                                uart:ascii usb:ascii telnet:ascii
+                                web:utf8 ble:ascii
+  GFX UART|USB|TELNET|BLE name  set it (NV <dev>.gfx.ui): ascii | dec |
+                                utf8 | utf8:variant (variant max 26)
+  GFX MODE name                 the current UI, this session only (also
+                                the web UI, e.g. GFX MODE ascii)
+                                Both: name is a built-in or a table of
+                                the loaded file, else ERR file not found:
+                                /sys/graphics.cfg / ERR no table x in
+                                /sys/graphics.cfg (NV SET / IMPORT: the
+                                form only; a missing table: utf8)
+  GFX LOAD [file[.cfg]]         tables from SD:/sys/file (default
+                                graphics.cfg; bad lines: warnings; ERR
+                                file not found: /sys/x.cfg). Built in:
+                                ascii, dec, utf8 (= utf8:dbl.thn.50); a
+                                missing code gives ascii, a missing
+                                utf8:x the built-in utf8
+  GFX SHOW file[.gfx]           section names of SD:/images/file.gfx
+                                on one line, space separated
+  GFX SHOW file[.gfx] name      print section name (case-insensitive) as
+                                its type says. file.gfx (max 64 KB, lines
+                                max 200): [type|name] ... [/name]
+                                sections (the first of a name counts);
+                                outside them blank lines and # comments.
+                                Section lines are literal (# too):
+                                  txt   as PRINT: \gX \n \\ \# \$ colour
+                                  gfx   as PRINTG: codes -> glyphs, \x
+                                  utf8  UTF-8 box drawing of any style,
+                                        shades and arrows -> the glyph of
+                                        that shape; other non-ASCII: ?;
+                                        escapes \iN.. \pN.. \\ only
+                                Non-ASCII only in utf8 sections. Errors
+                                name the line; ERR file not found:
+                                /images/x.gfx, ERR no section x. In a script: as PRINT
+                                (INK / PAPER); GET $v = GFX SHOW file
+                                gives the names
 Data files (name = letters, digits, '_', max 31). <data> = the data/
 folder in the home of the script started by RUN / LOAD: SD:/scripts/data,
 or SD:/sys/data for a /sys/ script; on the UI SD:/scripts/data.
@@ -107,7 +166,12 @@ FAPP / FCAT / FSTAT / FDELETE always take the full name:
                                 FCAT notes.txt 5 3; to the console with
                                 >DEBUG; CR dropped, non-ASCII shown as '?',
                                 lines over 200 chars split
-  FDIR [txt|var|nvram|*]        list the files: name, size, ro|rw, then the
+  FDIR [txt|var|nvram|*]        list the files, one line each:
+                                  rw  1.2K notes.txt
+                                (ro red / rw green, size blue, name green,
+                                names from column 10; size: bytes to 999,
+                                else ii.f / iii + K M G in 1024s; no
+                                colours in a script), then the
                                 count (default *: all three). txt / var:
                                 SD:/scripts/data, then SD:/sys/data as
                                 /sys/name.txt; full names, as FCAT takes
@@ -145,10 +209,34 @@ FAPP / FCAT / FSTAT / FDELETE always take the full name:
   ANSI DEBUG ALL|UART|USB 0|1   DEBUG colour on the console on that port (NV
                                 <if>.ansi.con)
   EVENTS                        show which events the client receives:
-                                BTN:1 IMU:1 UI:1 SYS:1 SCRIPT:1
-  EVENTS src 0|1                src = BTN IMU UI SYS SCRIPT ALL; 0 = the client
+                                BTN:1 IMU:1 UI:1 SYS:1 SCRIPT:1 TIMER:1
+  EVENTS src 0|1                src = BTN IMU UI SYS SCRIPT TIMER ALL; 0 = the client
                                 gets no <<src ...>> events (this boot only;
                                 in a script EVENTS sets its own sources)
+
+Timers (src/timer.h): three owners - the UI (the client), the running
+script, the game engine - each with its own timers 1..max (UI 3, script 6,
+engine 6), so their numbers never collide.
+
+  TIMER                         list the set timers, one per line:
+                                n:1 on:1 first:500 rpt:500 next:120
+                                (on the UI: every owner, + owner:ui|script|
+                                engine; in a script: its own)
+  TIMER n                       that timer's line
+  TIMER n ms [msRpt]            fire once after ms (1..86400000), then every
+                                msRpt (if > 0)
+  TIMER n STOP|0                stop it (still listed, on:0)
+  TIMER MAX                     max:6 (on the UI: ui:3 script:6 engine:6)
+  TIMER FREE [min]              n:x = the first timer from min (default 1)
+                                not running; n:0 = none free
+  TIMER SCRIPT|ENGINE ...       (UI only, also !! in dev mode) the running
+                                script's / the engine's timers: same forms;
+                                ERR no script / no engine
+  A tick goes to the timer's owner: a script gets TIMER n [cnt] (ON TIMER,
+  WAIT EVENT), the engine its tick call, the client <<TIMER n [cnt]>>
+  (EVENTS TIMER 0 mutes it). cnt = ticks merged while the last one was not
+  taken yet. An owner's timers are cleared when it ends: the script's at
+  its end, the engine's when it stops, the UI's with the session.
 
 Interface
 
@@ -170,7 +258,8 @@ Interface
                                 default (sys.ui=<name>)
   (The next interface in the loop: BOOT double press on the Wait screen.)
     Events (to the client):
-    <<UI CONNECT>>              first message of a new session
+    <<UI CONNECT fw:0.7.91>>    first message of a new session (firmware
+                                version)
     <<UI DISCONNECT>>           session ended (no client left to see it;
                                 for scripts)
     <<UI LINK UP>>              a Wi-Fi device got an IP (every join)
@@ -197,10 +286,11 @@ LED
 
 Screen
 
-  CLS colour                    clear to colour, reply W/H
-  ROT                           current rotation: rot:1
+  CLS colour                    clear to colour, reply W:172 H:320
+  ROT                           current rotation and size: rot:1 W:320 H:172
   ROT n                         drawing rotation n mod 4 (0/2 portrait,
-                                1/3 landscape); screen unchanged; replies W/H
+                                1/3 landscape); screen unchanged; replies
+                                W:320 H:172
   BL n                          backlight level 0..scr.bl.steps (0 = off);
                                 the steps are perceptually even (CIE L*:
                                 duty = Y(L), L = 100 x n / steps)
@@ -590,8 +680,8 @@ Scripts (SD:/scripts/name.s; language: SCRIPTING.txt, section 9 here)
                                 breakpoints (kept until reboot)
   VARS / STACK                  (paused) variables / call stack
   LIST                          no active script: every /scripts/*.s,
-                                then /sys/*.s as /sys/name: name size
-                                ro|rw, then the count (no limit)
+                                then /sys/*.s as /sys/name, as FDIR:
+                                ro|rw size name, then the count (no limit)
   LIST [name [from [to]]]       list a script with line numbers
                                 ('>' paused line, '*' breakpoint)
   While a script runs only STOP, STOP NOW and PAUSE work, also as
@@ -640,6 +730,10 @@ Scripts (SD:/scripts/name.s; language: SCRIPTING.txt, section 9 here)
   ble.ansi.ui  0
   uart.ansi.con 1              the same for DEBUG lines on the console
   usb.ansi.con 1               (see ANSI)
+  uart.gfx.ui  ascii           text graphics table of that UI (GFX):
+  usb.gfx.ui   ascii           ascii | dec | utf8 | utf8:variant
+  telnet.gfx.ui ascii          (tables: SD:/sys/graphics.cfg; the web UI
+  ble.gfx.ui   ascii           uses utf8)
   web.name     (empty)         web page title, 0..32 chars, no spaces;
                                empty: "wavedemo". SD:/sys/uiname.txt (first
                                line, spaces allowed) wins over it
@@ -710,7 +804,8 @@ at its next use.
 
   /scripts/             scripts name.s (RUN)
   /images/              PNG images for IMG (name.png: no spaces,
-                        not all digits, unique ignoring case; max 64)
+                        not all digits, unique ignoring case) and text
+                        images for GFX SHOW (name.gfx; demo.gfx)
   /scrshots/            screenshots from SCR SHOT
                         (default name = timestamp, e.g. b002A_001523.png)
   /imu/                 recordings from IMU REC ms name|* (.csv);
@@ -821,6 +916,10 @@ Create /images/ and /www/ yourself (missing = none).
   - "Link Active" (white): a device has joined the Wi-Fi and has an IP;
     back to "Waiting..." when the last one leaves.
 
+  - The firmware version (e.g. 0.7.91) is shown bottom right, in grey,
+    on every built-in Wait screen (not the SD manager screen, nor a
+    screen an onWait script draws instead).
+
   - BOOT (GP0) on any Wait screen:
       long press (btn.long)  show the Wi-Fi password until released;
                              MSC: start USB disk mode (as FILES)
@@ -873,13 +972,17 @@ Create /images/ and /www/ yourself (missing = none).
   - Enter sends; Up/Down recall history; "^" (left of the input) lists
     history - tap a command to put it in the input.
   - History is kept in the browser's local storage (max web.hist
-    entries); it is never sent to the board.
+    entries); it is never sent to the board. A line already in it moves
+    to the end (exact match, case included); a line starting with a
+    space is sent but not kept.
   - F5 clears the reply box. F1 shows the keys (Esc closes).
-  - LCD mirror: a box always in the top right shows the board's screen,
+  - Mirror: a box always in the top right shows the board's screen,
     upright for the current ROT (also with SCR FLIP; the ORIENT AUTO view
-    flip is not shown). Its title bar shows LCD ROT n; "v" / "^" rolls it
+    flip is not shown). Its title bar says Mirror; "v" / "^" rolls it
     down / up (rolled up by default); drag the bottom-left corner to
-    resize it (aspect kept: portrait at ROT 0/2, landscape at 1/3).
+    resize it (aspect kept: portrait at ROT 0/2, landscape at 1/3, at
+    the same scale - a 172 x 320 box turns into 320 x 172; the
+    corner is 36 px on touch screens, 14 px with a mouse; not drawn).
     Rolled / size are kept in the browser. Its frame is the board's LED
     colour, softened (70 % LED + 30 % grey #999; 6 px, 2 px rolled up;
     LED off = black #000000): the board sends
@@ -889,8 +992,32 @@ Create /images/ and /www/ yourself (missing = none).
     (binary WebSocket frames: 'M', rotation 0..3, x y w h u16 LE in the
     native 172 x 320 panel, RGB565 u16 LE; bands of at most 16 KB, merged
     while the link is busy); <<SCR ON>> / <<SCR OFF>> from the page start
-    / stop it (not commands). Web UI only.
+    / stop it (not commands). BLE / telnet / UART / USB: see "LCD mirror on
+    the serial, BLE and telnet UIs" below.
   - Page source: assets/index.html (embedded in the firmware).
+
+  LCD mirror on the serial, BLE and telnet UIs (BLE, TELNET, UART, USB;
+  src/uimir.h):
+  - A client app opts in by sending the line <<SCR ON>> (and out with
+    <<SCR OFF>>); no reply, not a command. A plain terminal never sends
+    it, so it never gets binary data. Off again when the session ends
+    (connect, disconnect, UI switch) or the USB host goes away.
+  - While on, between whole text messages, each band of a screen change:
+      0x1F 'M' len16 payload       len16 = u16 LE, the bytes of payload
+      payload = rotation (1 byte), x y w h (u16 LE, native 172 x 320),
+                w x h RGB565 (u16 LE) - the web frame without its 'M'
+    Bands: at most 16 KB (USB, telnet), 4 KB (UART), 2 KB (BLE); BLE sends one
+    update at most every 500 ms. If a frame cannot be sent whole (USB
+    host not reading), the mirror turns off: send <<SCR ON>> again.
+  - Text first: before each band the board waits while a reply or event
+    is waiting, or one was sent in the last 50 ms (so a reply such as
+    HELP comes out whole); a band still goes at least every 500 ms. Also <<LED r,g,b>> lines (at the start,
+    then when the LED changes, at most every 100 ms).
+  - 0x1F never appears in text: uiSendText sends it as '?', and GFX LOAD
+    refuses it in table entries. Telnet: frames go out raw (no "\r\n",
+    0xFF not doubled), so the app must use plain TCP, not the telnet
+    protocol. With NV ser.echo 1 the typed <<SCR ON>>
+    is echoed back (a text line).
   - Files in /www on the SD card are served first; /www/index.html
     replaces the built-in page. /cfg and /ws are always built in
     (settings and the command WebSocket) - a custom page needs /ws.
@@ -1040,7 +1167,7 @@ Create /images/ and /www/ yourself (missing = none).
       3 everything, 2 no command replies / OKs, 1 also no events of the
       sources the script turned on, 0 also no command ERRs.
   - Event sources start off in every script: EVENTS src 1|0, ON src fn
-    (on) / ON src OFF (off), TIMER n ms (on). Events of sources that are
+    (on) / ON src OFF (off), TIMER n ms ... (on). Events of sources that are
     off are not queued and go to the client as usual.
   - System scripts, NV sys.autorun 1 (start-up LED flash: sys.aron green,
     sys.aroff red):

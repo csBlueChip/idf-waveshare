@@ -64,8 +64,12 @@ esp_err_t usbDiskInit(void)
 	if (!s_events) {
 		return ESP_ERR_NO_MEM;
 	}
-	return cmdRegister("FILES", 0, 2, usbDiskCmd,
-	                   "FILES [WEB [STOP|EXIT] | FMEXPORT | SYNEXPORT]  USB disk / web SD manager / export page, colours");
+	return cmdRegister("FILES", CMD_G_SYSTEM, 0, 2, usbDiskCmd,
+	                   "FILES - USB disk\n"
+	                   "FILES WEB - web SD manager (from the web UI)\n"
+	                   "FILES WEB STOP|EXIT - leave the web SD manager\n"
+	                   "FILES FMEXPORT - export fm page\n"
+	                   "FILES SYNEXPORT - export syntax colours");
 }
 
 esp_err_t usbDiskStart(void)

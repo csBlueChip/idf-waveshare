@@ -13,7 +13,12 @@ typedef struct {
 	cmdHandler_t  handler;
 	cmdRawHandler_t raw;		/* set for raw commands (handler unused) */
 	const char   *help;
+	cmdGroup_t    group;
 } cmdEntry_t;
+
+static const char *const s_groupNames[CMD_GROUPS] = {
+	"SYSTEM", "CONSOLE", "OUTPUT", "FILE", "SCREEN", "DRAW", "TEXTBOX", "SENSORS", "HARDWARE", "SCRIPTS",
+};
 
 static EXT_RAM_BSS_ATTR cmdEntry_t s_cmds[CMD_MAX_COMMANDS];
 static int        s_cmdCount;
@@ -28,13 +33,17 @@ static const char *cmdHelp(int argc, char *argv[], cmdReply_t reply);
 esp_err_t cmdInit(void)
 {
 	s_cmdCount = 0;
-	return cmdRegister("HELP", 0, 0, cmdHelp, "HELP  list commands");
+	return cmdRegister("HELP", CMD_G_SYSTEM, 0, 1, cmdHelp,
+	                   "HELP - list groups\n"
+	                   "HELP group - that group's commands\n"
+	                   "HELP command - that command's forms");
 }
 
-esp_err_t cmdRegister(const char *name, int minArgs, int maxArgs,
+esp_err_t cmdRegister(const char *name, cmdGroup_t group, int minArgs, int maxArgs,
                       cmdHandler_t handler, const char *help)
 {
-	if (!name || !handler || minArgs < 0 || maxArgs < minArgs || maxArgs > CMD_MAX_ARGS) {
+	if (!name || !handler || minArgs < 0 || maxArgs < minArgs || maxArgs > CMD_MAX_ARGS ||
+	    (unsigned)group >= CMD_GROUPS) {
 		return ESP_ERR_INVALID_ARG;
 	}
 	if (s_cmdCount >= CMD_MAX_COMMANDS) {
@@ -48,14 +57,14 @@ esp_err_t cmdRegister(const char *name, int minArgs, int maxArgs,
 
 	s_cmds[s_cmdCount++] = (cmdEntry_t) {
 		.name = name, .minArgs = minArgs, .maxArgs = maxArgs,
-		.handler = handler, .help = help ? help : name,
+		.handler = handler, .help = help ? help : name, .group = group,
 	};
 	return ESP_OK;
 }
 
-esp_err_t cmdRegisterRaw(const char *name, cmdRawHandler_t handler, const char *help)
+esp_err_t cmdRegisterRaw(const char *name, cmdGroup_t group, cmdRawHandler_t handler, const char *help)
 {
-	if (!name || !handler) {
+	if (!name || !handler || (unsigned)group >= CMD_GROUPS) {
 		return ESP_ERR_INVALID_ARG;
 	}
 	if (s_cmdCount >= CMD_MAX_COMMANDS) {
@@ -68,7 +77,7 @@ esp_err_t cmdRegisterRaw(const char *name, cmdRawHandler_t handler, const char *
 	}
 
 	s_cmds[s_cmdCount++] = (cmdEntry_t) {
-		.name = name, .raw = handler, .help = help ? help : name,
+		.name = name, .raw = handler, .help = help ? help : name, .group = group,
 	};
 	return ESP_OK;
 }
@@ -120,12 +129,17 @@ void cmdExecute(const char *line, cmdReply_t reply)
 	char buf[CMD_LINE_MAX + 1];
 	char out[CMD_LINE_MAX + 32];
 
-	/* strip comment: '#' to end of line, except an escaped "\#"; backslash
-	 * pairs are skipped as a unit so "\\#" is a backslash then a comment */
+	/* strip comment: '#' to end of line, except an escaped "\#" or a '#'
+	 * inside quotes ("..." / '...', as in scripts); backslash pairs are
+	 * skipped as a unit so "\\#" is a backslash then a comment */
 	size_t n = 0;
+	char   q = 0;				/* open quote */
 	for (const char *p = line; *p && n < sizeof(clean) - 1; p++) {
-		if (*p == '#') {
+		if (!q && *p == '#') {
 			break;
+		}
+		if (*p == '"' || *p == '\'') {
+			q = !q ? *p : (q == *p ? 0 : q);
 		}
 		clean[n++] = *p;
 		if (*p == '\\' && p[1] && n < sizeof(clean) - 1) {
@@ -180,7 +194,19 @@ void cmdExecute(const char *line, cmdReply_t reply)
 		} else {
 			int nArgs = argc - 1;
 			if (nArgs < c->minArgs || nArgs > c->maxArgs) {
-				snprintf(out, sizeof(out), "ERR usage: %s\n", c->help);
+				int o = snprintf(out, sizeof(out), "ERR usage: ");
+				for (const char *h = c->help; *h && o < (int)sizeof(out);) {	/* the forms */
+					size_t l = strcspn(h, "\n");
+					const char *s = strstr(h, " - ");
+					size_t fl = (s && (size_t)(s - h) < l) ? (size_t)(s - h) : l;
+					o += snprintf(out + o, sizeof(out) - o, "%s%.*s", h == c->help ? "" : " | ", (int)fl, h);
+					h += l + (h[l] == '\n');
+				}
+				if (o < (int)sizeof(out)) {
+					snprintf(out + o, sizeof(out) - o, "\n");
+				} else {
+					snprintf(out, sizeof(out), "ERR usage: see HELP %s\n", c->name);	/* too many forms */
+				}
 				reply(out);
 				return;
 			}
@@ -346,12 +372,144 @@ bool cmdParseInt(const char *str, int min, int max, int *out)
 
 /* ================= Built-ins ================= */
 
+/* HELP colours (ANSI SGR; the UI strips them where <dev>.ansi.ui is 0) */
+#define CMD_C_GROUP	"\x1b[93m"	/* \ily */
+#define CMD_C_CMD	"\x1b[92m"	/* \ilg */
+#define CMD_C_KEY	"\x1b[96m"	/* \ilc */
+#define CMD_C_ARG	"\x1b[95m"	/* \ilm */
+#define CMD_C_OFF	"\x1b[39m\x1b[49m"	/* \ip */
+
+/* A keyword: capitals and '|' only, at least one capital. */
+static bool cmdIsKeyword(const char *w, size_t l)
+{
+	bool cap = false;
+	for (size_t i = 0; i < l; i++) {
+		if (w[i] >= 'A' && w[i] <= 'Z') {
+			cap = true;
+		} else if (w[i] != '|') {
+			return false;
+		}
+	}
+	return cap;
+}
+
+/* One help line "form - text", coloured, to reply. */
+static void cmdHelpLine(const char *line, size_t len, cmdReply_t reply)
+{
+	char        out[320];
+	size_t      o    = 0;
+	const char *end  = line + len;
+	const char *sep  = NULL;
+	for (const char *p = line; p + 3 <= end; p++) {
+		if (p[0] == ' ' && p[1] == '-' && p[2] == ' ') {
+			sep = p;
+			break;
+		}
+	}
+	const char *fe   = sep ? sep : end;
+	int         word = 0, depth = 0;
+	bool        key  = false;			/* the first keyword is done */
+	const char *last = NULL;			/* colour in force */
+	for (const char *p = line; p < fe && o + 16 < sizeof(out);) {
+		if (*p == ' ') {
+			out[o++] = *p++;
+			continue;
+		}
+		size_t      wl = strcspn(p, " ");
+		if (p + wl > fe) {
+			wl = fe - p;
+		}
+		const char *c;
+		if (word == 0) {
+			c = CMD_C_CMD;
+		} else if (!key && depth == 0 && *p != '[' && cmdIsKeyword(p, wl)) {
+			c   = CMD_C_KEY;
+			key = true;
+		} else {
+			c = CMD_C_ARG;
+		}
+		for (size_t i = 0; i < wl; i++) {
+			depth += (p[i] == '[') - (p[i] == ']');
+		}
+		o += snprintf(out + o, sizeof(out) - o, "%s%.*s", c == last ? "" : c, (int)wl, p);
+		last = c;
+		p += wl;
+		word++;
+	}
+	if (o >= sizeof(out)) {
+		o = sizeof(out) - 1;
+	}
+	if (sep) {
+		o += snprintf(out + o, sizeof(out) - o, "%s%.*s\n", CMD_C_OFF, (int)(end - sep), sep);
+	} else {
+		o += snprintf(out + o, sizeof(out) - o, "%s\n", CMD_C_OFF);
+	}
+	reply(out);
+}
+
+/* Every line of command i's help. */
+static void cmdHelpCmd(int i, cmdReply_t reply)
+{
+	for (const char *p = s_cmds[i].help; *p;) {
+		size_t l = strcspn(p, "\n");
+		cmdHelpLine(p, l, reply);
+		p += l + (p[l] == '\n');
+	}
+}
+
+static int cmdByName(const void *a, const void *b)
+{
+	return strcasecmp(s_cmds[*(const int *)a].name, s_cmds[*(const int *)b].name);
+}
+
+/* The commands of group g, A-Z: indexes into idx; returns the count. */
+static int cmdOfGroup(int g, int *idx)
+{
+	int n = 0;
+	for (int i = 0; i < s_cmdCount; i++) {
+		if (s_cmds[i].group == (cmdGroup_t)g) {
+			idx[n++] = i;
+		}
+	}
+	qsort(idx, n, sizeof(int), cmdByName);
+	return n;
+}
+
+/* HELP: the groups; HELP group: its commands' forms; HELP command: its forms. */
 static const char *cmdHelp(int argc, char *argv[], cmdReply_t reply)
 {
-	char out[128];
-	for (int i = 0; i < s_cmdCount; i++) {
-		snprintf(out, sizeof(out), "%s\n", s_cmds[i].help);
-		reply(out);
+	static char err[64];
+	int         idx[CMD_MAX_COMMANDS];
+	if (argc == 0) {
+		for (int g = 0; g < CMD_GROUPS; g++) {
+			char line[400];
+			int  n = cmdOfGroup(g, idx);
+			int  o = snprintf(line, sizeof(line), CMD_C_GROUP "%s " CMD_C_OFF ": " CMD_C_CMD, s_groupNames[g]);
+			for (int k = 0; k < n && o < (int)sizeof(line); k++) {
+				o += snprintf(line + o, sizeof(line) - o, "%s%s", k ? " " : "", s_cmds[idx[k]].name);
+			}
+			if (o < (int)sizeof(line)) {
+				snprintf(line + o, sizeof(line) - o, CMD_C_OFF "\n");
+			}
+			reply(line);
+		}
+		return NULL;
 	}
-	return NULL;
+	for (int g = 0; g < CMD_GROUPS; g++) {
+		if (strcasecmp(argv[0], s_groupNames[g]) == 0) {
+			int n = cmdOfGroup(g, idx);
+			for (int k = 0; k < n; k++) {
+				cmdHelpCmd(idx[k], reply);
+			}
+			return NULL;
+		}
+	}
+	for (int i = 0; i < s_cmdCount; i++) {
+		if (strcasecmp(argv[0], s_cmds[i].name) == 0) {
+			cmdHelpCmd(i, reply);
+			return NULL;
+		}
+	}
+	snprintf(err, sizeof(err), "no command or group %.32s", argv[0]);
+	return err;
 }

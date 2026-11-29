@@ -1,0 +1,28 @@
+# Text images for GFX SHOW demo [name] (GFX SHOW demo lists the names).
+# [type|name] ... [/name]   type: txt (as PRINT), gfx (as PRINTG), utf8 (box
+# characters of any style -> the UI's table). Names are case-insensitive.
+
+# good for print
+[txt|MAP]
+\g7\g-\g9
+\g1\g-\g3
+[/MAP]
+
+# good for printg
+[gfx|Obelisk]
+7-9
+1-3
+[/Obelisk]
+
+# needs conversion
+[utf8|MAP2]
+┌─┐
+└─┘
+[/MAP2]
+
+# colour (\i ink, \p paper, \ip both back)
+[gfx|panel]
+\ic7------------9\ip
+\ic|\iy Status OK  \ic|\ip
+\ic1------------3\ip
+[/panel]

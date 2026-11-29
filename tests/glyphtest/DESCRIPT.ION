@@ -1,0 +1,7 @@
+. PC test of glyph.c and the ansi.c text functions (run by ../scrtest/run.sh)
+glyphtest.c the test: GFX LOAD / MODE / SHOW, tables, escapes, UTF-8 shapes
+glyphtest.out expected output
+sys test .cfg files (copied with sd/sys/graphics.cfg)
+img test .gfx files (copied with sd/images/*.gfx into a temporary card/images)
+stub PC stand-ins for the ESP-IDF / project headers glyph.c includes
+DESCRIPT.ION file descriptions for this folder

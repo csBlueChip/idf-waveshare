@@ -22,7 +22,7 @@ EVT IMU TAP
 EVT IMU MOTION
 WAIT EVENT 50
 PRINT after handlers: $.event ret=[$.ret]
-TIMER 1 100
+TIMER 1 100 100
 WAIT 350
 WAIT EVENT
 PRINT merged: $.event
@@ -32,7 +32,7 @@ TIMER 1 0
 WAIT EVENT 500
 PRINT timeout: [$.event]
 ON TIMER onTimer
-TIMER 2 40
+TIMER 2 40 40
 LET $$ticks = 0
 LOOP WHILE $$ticks < 3
   WAIT EVENT

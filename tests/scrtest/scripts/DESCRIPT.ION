@@ -9,6 +9,8 @@ t_elif.out expected output of t_elif.s
 t_elif.s error in an ELIF condition reports the ELIF line
 t_errors.out expected output of t_errors.s
 t_errors.s ONERROR GOTO across calls, run-time errors
+t_timer.s TIMER command: MAX, FREE, one-shot, repeat, list, status, STOP, errors
+t_timer.out expected output of t_timer.s
 t_events.out expected output of t_events.s
 t_events.s ON, WAIT EVENT, TIMER merge, INPUT, UI switch
 t_example.out expected output of t_example.s
@@ -84,5 +86,6 @@ inc.s INSERTed by t_text
 lerr_rec2.s second file of the recursive INSERT test
 lib.s library for CALL lib.fn tests
 shapes.s spec example library (drawPoly n cx cy r colour [fill]; same as sd/scripts/shapes.s)
+t_printg.s PRINTG, \gX, glyphs in variables, ASCII in files, $.gfx
 t_shapes.s shapes.drawPoly: outline, filled, usage cases
 DESCRIPT.ION file descriptions for this folder

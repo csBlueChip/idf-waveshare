@@ -45,6 +45,8 @@
 #include <sys/stat.h>
 #include <sys/select.h>
 #include "scr.h"
+#include "ansi.h"
+#include "timer.h"
 #include "scr_host.h"
 
 static const char *s_dir;
@@ -79,7 +81,8 @@ static int  s_nin;
 static int  s_go[Q];
 static int  s_ngo;
 
-static struct { int ms; int64_t next; } s_tim[5];
+static int64_t     s_tnext[TIMER_OWNERS][TIMER_MAX_SCRIPT + 1];	/* next tick ms, 0 = off (timer.c core) */
+static int64_t     s_fireAt;			/* while a tick fires: its time (exact repeats) */
 
 /* in-memory data files */
 #define NF 16
@@ -293,6 +296,10 @@ static void cardCmd(const char *cmd, const char *fn, const char *text,
 	cb(ctx, "OK\n");
 }
 
+static void (*s_timerCb)(void *ctx, const char *text);
+static void *s_timerCtx;
+static void timerReply(const char *text)	{ s_timerCb(s_timerCtx, text); }
+
 void scrHostCmd(const char *line, void (*cb)(void *ctx, const char *text), void *ctx)
 {
 	char buf[600];
@@ -306,6 +313,38 @@ void scrHostCmd(const char *line, void (*cb)(void *ctx, const char *text), void 
 		snprintf(tmp, sizeof(tmp), "%s", line + 6);
 		for (char *w = strtok(tmp, " "); w; w = strtok(NULL, " ")) {
 			snprintf(buf, sizeof(buf), "%s\n", w);
+			cb(ctx, buf);
+		}
+		cb(ctx, "OK\n");
+		return;
+	}
+	if (strncasecmp(line, "TIMER", 5) == 0 && (line[5] == ' ' || line[5] == '\0')) {	/* the real core */
+		char  tmp[600], *argv[8];
+		int   argc = 0;
+		snprintf(tmp, sizeof(tmp), "%s", line + 5);
+		for (char *w = strtok(tmp, " "); w && argc < 8; w = strtok(NULL, " ")) {
+			argv[argc++] = w;
+		}
+		s_timerCb  = cb;
+		s_timerCtx = ctx;
+		const char *e = timerCmd(TIMER_SCRIPT, argc, argv, timerReply);
+		if (e) {
+			snprintf(buf, sizeof(buf), "ERR %s\n", e);
+			cb(ctx, buf);
+		} else {
+			cb(ctx, "OK\n");
+		}
+		return;
+	}
+	if (strncasecmp(line, "GFX SHOW ", 9) == 0) {	/* fake: list or a 2-line image */
+		char f[40] = "", n[40] = "";
+		sscanf(line + 9, "%39s %39s", f, n);
+		if (!n[0]) {
+			cb(ctx, "map obelisk map2\n");
+		} else {
+			snprintf(buf, sizeof(buf), "%c%c%c %s:%s\n", ansiGlyphMark('7'), ansiGlyphMark('-'), ansiGlyphMark('9'), f, n);
+			cb(ctx, buf);
+			snprintf(buf, sizeof(buf), "%c%c%c\n", ansiGlyphMark('1'), ansiGlyphMark('-'), ansiGlyphMark('3'));
 			cb(ctx, buf);
 		}
 		cb(ctx, "OK\n");
@@ -416,6 +455,8 @@ static const char *readable(const char *text)
 				o += snprintf(b + o, sizeof(b) - o, "<%.*s%c>", (int)(q - p - 2), p + 2, *q ? *q : '?');
 			}
 			p = *q ? q : q - 1;
+		} else if (ansiGlyphIndex((unsigned char)*p) >= 0) {
+			o += snprintf(b + o, sizeof(b) - o, "{%c}", ANSI_GLYPH_CODES[ansiGlyphIndex((unsigned char)*p)]);
 		} else {
 			b[o++] = *p;
 		}
@@ -428,9 +469,12 @@ void scrHostPrint(const char *text)
 {
 	size_t n = strlen(text);
 	if (s_live) {
-		printf("%s", text);			/* as sent: an INPUT prompt has no line end */
+		static char plain[4096];
+		snprintf(plain, sizeof(plain), "%s", text);
+		ansiGlyphPlain(plain);			/* a terminal: ASCII glyphs */
+		printf("%s", plain);			/* as sent: an INPUT prompt has no line end */
 	} else {
-		printf("> %s%s", readable(text), n && text[n - 1] == '\n' ? "" : "\n");	/* one line each */
+		printf("> %s%s", readable(text), n && text[n - 1] == '\n' ? "" : "[no line end]\n");	/* one line each */
 	}
 	fflush(stdout);
 }
@@ -455,7 +499,7 @@ bool scrHostBuiltin(const char *name, char *out, size_t n, const char **err)
 	static const struct { const char *n, *v; } b[] = {
 		{ "ax", "0.012" }, { "ay", "-0.5" }, { "az", "1.001" }, { "gx", "1" }, { "gy", "2" }, { "gz", "3" },
 		{ "temp", "24.5" }, { "bat", "4.1" }, { "steps", "0" }, { "orient", "1" }, { "time", "b0001_000010" },
-		{ "w", "172" }, { "h", "320" }, { "rot", "0" }, { "fw", "1.0.0" }, { NULL, NULL },
+		{ "w", "172" }, { "h", "320" }, { "rot", "0" }, { "fw", "1.0.0" }, { "gfx", "ascii" }, { NULL, NULL },
 	};
 	if (!strcasecmp(name, "uptime")) {
 		snprintf(out, n, "%lld", (long long)s_ms);
@@ -505,37 +549,89 @@ int scrHostCheck(void)
 	return r;
 }
 
-/* timers: generate ticks up to time t */
+/* timers: fire every tick due up to time t, in time order (timer.c core) */
 static void timersTo(int64_t t)
 {
 	for (;;) {
-		int     best = 0;
+		int     bo = -1, bn = 0;
 		int64_t when = 0;
-		for (int i = 1; i <= 4; i++) {
-			if (s_tim[i].ms && s_tim[i].next <= t && (!best || s_tim[i].next < when)) {
-				best = i;
-				when = s_tim[i].next;
+		for (int o = 0; o < TIMER_OWNERS; o++) {
+			for (int n = 1; n <= timerMax(o); n++) {
+				if (s_tnext[o][n] && s_tnext[o][n] <= t && (bo < 0 || s_tnext[o][n] < when)) {
+					bo   = o;
+					bn   = n;
+					when = s_tnext[o][n];
+				}
 			}
 		}
-		if (!best) {
+		if (bo < 0) {
 			return;
 		}
-		s_tim[best].next += s_tim[best].ms;
-		/* merge with a queued tick of the same timer */
-		char pre[16];
-		snprintf(pre, sizeof(pre), "TIMER %d", best);
-		bool merged = false;
-		for (int i = 0; i < s_nev; i++) {
-			if (strncmp(s_ev[i], pre, strlen(pre)) == 0 && (s_ev[i][strlen(pre)] == '\0' || s_ev[i][strlen(pre)] == ' ')) {
-				int cnt = s_ev[i][strlen(pre)] ? atoi(s_ev[i] + strlen(pre) + 1) : 1;
-				snprintf(s_ev[i], sizeof(s_ev[0]), "%s %d", pre, cnt + 1);
-				merged = true;
+		s_tnext[bo][bn] = 0;
+		s_fireAt        = when;
+		timerFired(bo, bn);
+		s_fireAt = 0;
+	}
+}
+
+/* the soonest timer tick, or 0 */
+static int64_t timersNext(void)
+{
+	int64_t next = 0;
+	for (int o = 0; o < TIMER_OWNERS; o++) {
+		for (int n = 1; n <= timerMax(o); n++) {
+			if (s_tnext[o][n] && (!next || s_tnext[o][n] < next)) {
+				next = s_tnext[o][n];
 			}
 		}
-		if (!merged) {
-			post(pre);
+	}
+	return next;
+}
+
+/* ---- timer.c port ---- */
+int64_t timerPortNowMs(void)			{ return s_fireAt ? s_fireAt : s_ms; }
+void    timerPortLock(bool take)		{ }
+bool    timerPortActive(timerOwner_t o)	{ return o != TIMER_ENGINE; }
+void    timerPortStart(timerOwner_t o, int n, int ms)	{ s_tnext[o][n] = timerPortNowMs() + ms; }
+
+void timerPortStop(timerOwner_t o, int n)
+{
+	s_tnext[o][n] = 0;
+	if (o != TIMER_SCRIPT) {
+		return;
+	}
+	char pre[16];
+	snprintf(pre, sizeof(pre), "TIMER %d", n);
+	size_t pl = strlen(pre);
+	for (int i = 0; i < s_nev; i++) {		/* its ticks not taken yet go */
+		if (strncmp(s_ev[i], pre, pl) == 0 && (s_ev[i][pl] == '\0' || s_ev[i][pl] == ' ')) {
+			memmove(s_ev[i], s_ev[i + 1], sizeof(s_ev[0]) * (s_nev - i - 1));
+			s_nev--;
+			i--;
 		}
 	}
+}
+
+void timerPortTick(timerOwner_t o, int n)
+{
+	if (o == TIMER_UI) {
+		printf("<<TIMER %d>>\n", n);
+		return;
+	}
+	if (o != TIMER_SCRIPT) {
+		return;
+	}
+	char pre[16];
+	snprintf(pre, sizeof(pre), "TIMER %d", n);
+	size_t pl = strlen(pre);
+	for (int i = 0; i < s_nev; i++) {		/* merge with a queued tick of the same timer */
+		if (strncmp(s_ev[i], pre, pl) == 0 && (s_ev[i][pl] == '\0' || s_ev[i][pl] == ' ')) {
+			int cnt = s_ev[i][pl] ? atoi(s_ev[i] + pl + 1) : 1;
+			snprintf(s_ev[i], sizeof(s_ev[0]), "%s %d", pre, cnt + 1);
+			return;
+		}
+	}
+	post(pre);
 }
 
 /* -i: wait ms of real time (or until an event of mask, if mask) */
@@ -594,7 +690,7 @@ int scrHostEvent(int mask, char *out, size_t n, int ms)
 			if (end >= 0 && realMs() >= end) {
 				return 0;
 			}
-			if (end < 0 && !s_tim[1].ms && !s_tim[2].ms && !s_tim[3].ms && !s_tim[4].ms) {
+			if (end < 0 && !timersNext()) {
 				printf("[host: WAIT EVENT forever with nothing to come - stopping]\n");
 				return -1;
 			}
@@ -603,11 +699,9 @@ int scrHostEvent(int mask, char *out, size_t n, int ms)
 	/* jump to the next timer tick within the wait */
 	int64_t end = ms < 0 ? s_ms + 3600000 : s_ms + ms;
 	for (;;) {
-		int64_t next = end;
-		for (int i = 1; i <= 4; i++) {
-			if (s_tim[i].ms && s_tim[i].next < next) {
-				next = s_tim[i].next;
-			}
+		int64_t next = end, tn = timersNext();
+		if (tn && tn < next) {
+			next = tn;
 		}
 		s_ms = next;
 		timersTo(s_ms);
@@ -626,25 +720,9 @@ int scrHostEvent(int mask, char *out, size_t n, int ms)
 
 int scrHostEventsDropped(void)			{ return s_dropped; }
 
-void scrHostTimer(int n, int ms)
+void scrHostTimersClear(void)
 {
-	if (n == 0) {
-		memset(s_tim, 0, sizeof(s_tim));
-		return;
-	}
-	s_tim[n].ms   = ms;
-	s_tim[n].next = s_ms + ms;
-	if (!ms) {
-		char pre[16];
-		snprintf(pre, sizeof(pre), "TIMER %d", n);
-		for (int i = 0; i < s_nev; i++) {
-			if (strncmp(s_ev[i], pre, strlen(pre)) == 0) {
-				memmove(s_ev[i], s_ev[i + 1], sizeof(s_ev[0]) * (s_nev - i - 1));
-				s_nev--;
-				i--;
-			}
-		}
-	}
+	timerClear(TIMER_SCRIPT);
 }
 
 int scrHostInput(char *out, size_t n, int ms)
