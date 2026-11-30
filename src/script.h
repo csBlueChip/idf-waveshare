@@ -70,6 +70,12 @@ bool scriptConnectRuns(void);
  * without is stopped; a paused one is stopped. */
 void scriptClientGone(void);
 
+/* Engine mode: a typed line for the script's INPUT. false = not at INPUT. */
+bool scriptInputGive(const char *line);
+
+/* The current run was started by the game engine. */
+bool scriptGameRun(void);
+
 /* Script name ("name" or "/sys/name") exists on the card. */
 bool scriptHas(const char *name);
 

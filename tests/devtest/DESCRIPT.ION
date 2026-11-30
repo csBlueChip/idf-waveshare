@@ -1,0 +1,4 @@
+. PC test of the dev-mode password derivation (src/devpwd.c), run by ../scrtest/run.sh
+devtest.c the test: versions -> passwords
+devtest.out expected output
+DESCRIPT.ION file descriptions for this folder

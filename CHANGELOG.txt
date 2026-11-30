@@ -1,6 +1,11 @@
 WAVEDEMO - CHANGELOG (newest first; one or two lines per version)
 =====================
 
+0.8.2   2026-11-30  gameStdout: raw DEC line drawing (ESC(0 ... ESC(B) -> glyphs per gfx; kept as sent with ANSI.
+0.8.1   2026-11-30  gameStdout(colour, gfx, esc): how GAME_M_OUT copies are written (gameout.c); demo log options.
+0.8.0   2026-11-30  Game engine PoC: GAME START|STOP|words, engine mode (game.c, gameq.c), demo engine src/engine/demo.c.
+0.7.94  2026-11-30  Locks per device: screen / OUTPUT / FILE groups (cmdSetGroupLock), NV writes, unescape buffer.
+0.7.93  2026-11-30  Dev-mode password: NV game.devpwd, else derived from the version (devpwd.c); GAME_API.txt draft.
 0.7.92  2026-11-29  TIMER: system command (UI / script / engine owners), ms [msRpt], MAX, FREE; EVENTS TIMER.
 0.7.91  2026-11-27  <<UI CONNECT fw:x.y.z>>; firmware version bottom right on the Wait screens (grey).
 0.7.90  2026-11-27  ROT: rot:n W:w H:h; ROT n / CLS: W H on one line; FDIR / LIST: ro|rw size name, coloured.

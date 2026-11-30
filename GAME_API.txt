@@ -1,0 +1,385 @@
+WAVEDEMO - GAME ENGINE API                         (implemented in 0.8.0, PoC)
+==========================
+
+What this is
+------------
+The firmware is the "system" (the BIOS): UIs, commands, scripts, screen,
+buttons, IMU, SD card. A game engine (a text adventure; C, plus puzzle
+scripts in the script language) runs on top of it. This file defines ONLY
+the boundary between the two: how the engine is started and stopped, how
+it receives input, events and timer ticks, how it sends output and runs
+commands and scripts. The engine's own design (parser, world data, state,
+saves, logging, the order it handles things in) is not part of the API.
+
+Principles
+  - The game plays identically on every UI (BLE, telnet, web, UART, USB).
+    The only differences come from the client: text wraps where it wraps;
+    box art should stay within ~40 columns.
+  - The system queues and delivers; the engine decides what to do and when.
+  - Everything the engine does to the device it does with ordinary system
+    commands (PRINT, BTN, IMG, TIMER, CALL ...) - nothing is game-only.
+
+
+1. Life cycle
+-------------
+  GAME START game [args...]   command (UI or script, e.g. onConnect.after):
+                              engine mode on, the engine task is created and
+                              runs gameMain(argc, argv). argv[0] = the game:
+                              GAME START mythos -> /games/mythos/. Words in
+                              quotes are one argument ("Long John").
+                              ERR already on if engine mode is on (the running
+                              game is untouched: GAME STOP first to restart);
+                              ERR no client if no client is connected.
+  GAME STOP                   command: engine mode off (STOP message, reason
+                              GAME_STOP_CMD).
+
+  /* The engine: runs in its own task (the system creates it). argv[0] = the
+   * game, argv[1..] its arguments; argv is valid until gameMain returns.
+   * Returning ends engine mode (as gameStop(GAME_STOP_QUIT) if not stopped
+   * already). */
+  void gameMain(int argc, const char *argv[]);
+
+  #define GAME_TASK_STACK     16384   /* the engine task's stack (bytes) */
+  #define GAME_TASK_PRIO      3       /* below the UI tasks */
+
+  gameGet, gameQEnable, gameQueueInput, gameStdout, gameCmd, gprint* and gameStop may be
+  called from the engine task only; gameNow from any task.
+
+  API version (checked when compiling): the system's game.h defines
+  GAME_API_VERSION (1 now, raised when the API changes); the engine defines
+  the lowest it works with before including it:
+      #define GAME_API_VERSION_MIN 1
+      #include "game.h"           -> #error if GAME_API_VERSION is lower
+
+  /* The engine ends engine mode: the system puts a STOP message in GAME_Q_RT
+   * with this reason; the engine then returns from gameMain(). */
+  void gameStop(gameStop_t reason);
+
+  typedef enum {
+      GAME_STOP_QUIT,         /* the engine: the player quit */
+      GAME_STOP_ERROR,        /* the engine: it cannot go on */
+      GAME_STOP_CMD,          /* GAME STOP */
+      GAME_STOP_SESSION,      /* the client did not come back (section 7) */
+      GAME_STOP_UI_SWITCH,    /* the UI changed to another interface */
+      GAME_STOP_DISK,         /* FILES: USB disk / SD manager */
+      GAME_STOP_REBOOT,       /* REBOOT */
+  } gameStop_t;
+
+  After a STOP message the engine has 5 s (GAME_STOP_GRACE_MS) to return
+  from gameMain() - save first if it wants to; the card is still there.
+  The system then clears the engine's queues and timers and gives input
+  back to the UI. An engine still running after 5 s is deleted: a save in
+  progress is cut short and files it had open stay open - so keep saves
+  short, and save as the game goes rather than only at the end.
+
+  REBOOT waits up to the same 5 s for the engine. Power loss, a crash or the
+  watchdog give no STOP at all - another reason to save as the game goes.
+
+  A game never issues UI or FILES. If it does (through gameCmd), the system
+  queues a STOP (GAME_STOP_UI_SWITCH / GAME_STOP_DISK) and allows the 5 s
+  grace before it switches. REBOOT and GAME STOP through gameCmd are legal:
+  a STOP arrives while the engine is still inside that gameCmd. GAME START
+  through gameCmd gives ERR already on.
+
+  When engine mode ends, the system resets what a game may have changed:
+  buttons (BTN RESET), the engine's timers, the LED (off), the backlight
+  (NV scr.bl), SCR AUTO 1, screen transitions (SCR TR NONE NONE), the
+  session's GFX MODE and the client's EVENTS mutes.
+
+
+2. Time
+-------
+  /* A moment, as the engine sees it. */
+  typedef struct {
+      uint64_t ms;            /* uptime in ms: never jumps - use it for durations */
+      bool     real;          /* the clock is set: ts is real time */
+      char     ts[24];        /* "20261129_143005.250" (real time) or
+                               * "b002A_001523.250" (boot count hex, uptime
+                               * h m s.ms): the system timestamp + .ms */
+  } gameTime_t;
+
+  /* Now. Any task. */
+  void gameNow(gameTime_t *t);
+
+  The real-time clock is set only by a browser (web UI, SD manager) and is
+  lost at reboot; until then ts is the boot form. Every message carries
+  the time it was QUEUED (not taken), so it is right however busy the
+  engine was.
+
+
+3. Queues
+---------
+  typedef enum {
+      GAME_Q_NONE  = 0,
+      GAME_Q_RT    = 1 << 0,  /* realtime: events, timers, commands, stop */
+      GAME_Q_INPUT = 1 << 1,  /* turn-based: typed lines */
+      GAME_Q_STDIO = 1 << 2,  /* copies of the client's I/O */
+      GAME_Q_ALL   = GAME_Q_RT | GAME_Q_INPUT | GAME_Q_STDIO,
+  } gameQueue_t;
+
+  #define GAME_QUEUES         3
+  #define GAME_Q_RT_MAX       16
+  #define GAME_Q_INPUT_MAX    4
+  #define GAME_Q_STDIO_MAX    16
+
+  /* The next message from the queues in mask. timeoutMs: 0 = poll (never
+   * waits), < 0 = block until one arrives, > 0 = block at most that long.
+   * Returns the queue it came from (m->q too); GAME_Q_NONE = nothing.
+   * Blocking costs no CPU: the task sleeps. */
+  gameQueue_t gameGet(gameQueue_t mask, gameMsg_t *m, int timeoutMs);
+
+  /* Queues in mask on / off. A queue that is off never gets anything
+   * queued (no cost). Default: RT and INPUT on, STDIO off. */
+  void gameQEnable(gameQueue_t mask, bool on);
+
+  /* Put a copy of m - its text copied too - at the end of GAME_Q_INPUT
+   * (e.g. a button press the engine wants handled as a turn). */
+  void gameQueueInput(const gameMsg_t *m);
+
+  /* How copies of the client's output (GAME_M_OUT) are written (0.8.1).
+   * The client sees no change; GAME_M_IN lines are never changed. Default
+   * NONE, UTF8, SINGLE; reset when engine mode ends. */
+  typedef enum { GAME_COL_NONE, GAME_COL_ANSI, GAME_COL_IPN, GAME_COL_IPL } gameColour_t;
+  typedef enum { GAME_GFX_UTF8, GAME_GFX_ASCII, GAME_GFX_GC } gameGfx_t;
+  typedef enum { GAME_ESC_SINGLE, GAME_ESC_DOUBLE } gameEsc_t;
+  void gameStdout(gameColour_t colour, gameGfx_t gfx, gameEsc_t esc);
+
+    colour  NONE   colour codes removed
+            ANSI   every escape code as sent
+            IPN    \i1 \i91 \p4 \p94    resets \ip \id \pd
+            IPL    \ir \ilr \pb \plb    resets \ip \id \pd
+            (other escape codes are removed, except with ANSI)
+    gfx     UTF8 / ASCII   box glyphs as PRINTG draws them with the utf8 /
+                           ascii table (SD:/sys/graphics.cfg if loaded)
+            GC             glyph codes \g7 \g- ...
+            DEC line drawing sent as it is (ESC(0 lqk ESC(B, e.g. by
+            gprintRaw) counts as glyphs too; with ANSI it is kept as sent.
+    esc     SINGLE  a literal \ is written \\ when codes are written (IPN,
+                    IPL or GC), else as it is
+            DOUBLE  as SINGLE, then every \ doubled: \\i1, \\\\, C:\\games
+  The text keeps its own new lines: PRINT "..."_ gives a copy without one.
+
+  Order
+    - GAME_Q_RT is kept in time order (t.ms), earliest first.
+    - GAME_Q_INPUT and GAME_Q_STDIO are first in, first out.
+    - With several queues in mask, gameGet() returns the message with the
+      earliest t.ms of them. An engine that wants a fixed priority asks
+      for one queue at a time.
+
+  Critical messages (STOP, OVERFLOW) always reach GAME_Q_RT, even when it is
+  switched off.
+
+  Overflow (a full queue means a bug): the message that does not fit is
+  lost, and an OVERFLOW message (text = the queue's name, cnt = messages
+  lost) goes to the front of GAME_Q_RT with t.ms = 0, replacing the last
+  entry there if GAME_Q_RT is full too. Further losses of that queue only
+  raise cnt while the OVERFLOW message has not been taken.
+
+
+4. Messages
+-----------
+  typedef enum {
+      GAME_M_INPUT,           /* Q_INPUT: a line the player typed */
+      GAME_M_EVENT,           /* Q_RT: an event, text without << >>, e.g.
+                               * "BTN 1 SHORT", "IMU ORIENT 2",
+                               * "SCRIPT pirates.boast END" */
+      GAME_M_TIMER,           /* Q_RT: engine timer n fired cnt times */
+      GAME_M_COMMAND,         /* Q_RT: GAME <words> from a script: text =
+                               * the words; answer with reply() */
+      GAME_M_STOP,            /* Q_RT (critical): leave now - reason */
+      GAME_M_OVERFLOW,        /* Q_RT (critical): text = queue name, cnt = lost */
+      GAME_M_OUT,             /* Q_STDIO: text sent to the client */
+      GAME_M_IN,              /* Q_STDIO: a line received from the client */
+  } gameMsgType_t;
+
+  typedef struct {
+      gameQueue_t   q;        /* the queue it came from */
+      gameMsgType_t type;
+      uint32_t      seq;      /* arrival order, over all queues */
+      gameTime_t    t;        /* when it was queued */
+      int           n, cnt;   /* TIMER: timer n, ticks; OVERFLOW: cnt lost */
+      gameStop_t    reason;   /* STOP */
+      void        (*reply)(const char *text);   /* COMMAND: the script's answer
+                                                 * (GET $v = GAME ...) */
+      size_t        len;      /* bytes in text */
+      const char   *text;     /* NUL-terminated, any length */
+  } gameMsg_t;
+
+  /* m->text belongs to the system and is valid only until the next gameGet().
+   *
+   *   gameGet(...); char *keep = m->text;         gameGet(...); print(keep);              -> undefined behaviour
+   *   gameGet(...); char *keep = strdup(m->text); gameGet(...); print(keep); free(keep);  -> correct
+   */
+
+  TIMER cnt is 1 unless a repeating timer fired again before its tick was
+  queued (a very short repeat while the system was busy); one-shot timers
+  are always 1.
+
+
+5. Engine -> system
+-------------------
+  /* Run one system command line, as if typed - from the engine task.
+   * reply: called once for every reply line ("OK" / "ERR ..." last), in the
+   * engine's task, before gameCmd returns; NULL = the replies go to the
+   * client as if the player had typed it. Returns when the command has
+   * finished (WAIT 1000 takes 1 s; RUN / CALL return at once): NULL = OK,
+   * else the error text (as after "ERR "), valid until the next gameCmd.
+   * The engine is the caller: TIMER means the engine's own timers. */
+  const char *gameCmd(const char *line, void (*reply)(const char *text));
+
+  /* Send text of any length to the client as one whole message. Glyph
+   * markers and colour follow the client's settings, as for any output. */
+  void gprintRaw(const char *text);   /* exactly as it is */
+  void gprint(const char *text);      /* as PRINT: \n \\ \# \$ \gX, colour \i.. \p.. */
+  void gprintg(const char *text);     /* as PRINTG: code characters 7 8 9 4 5 6 1 2 3
+                                       * - | # < > ^ v become glyphs, \x literal */
+
+  Examples
+    gameCmd("BTN 1 1 1 0", NULL);            button 1: short + long events
+    gameCmd("IMG bedroom 0 0", NULL);        picture on the LCD
+    gameCmd("TIMER 1 30000", NULL);          engine timer 1: once, in 30 s
+    gameCmd("CALL pirates.boast 3", NULL);   a puzzle script
+    gprint(description);                     a room description
+    gprintg("7---9\n| X |\n1---3\n");       a small box
+
+    if (gameCmd("IMG bedroom 0 0", NULL)) {  no picture: carry on without it
+    }
+
+    static int w, h;
+    static void onRot(const char *text)      each reply line
+    {
+        sscanf(text, "rot:%*d W:%d H:%d", &w, &h);   "rot:1 W:320 H:172"
+    }
+    gameCmd("ROT", onRot);                   w, h are set when it returns
+
+  Long text: about 1 KB at a time is expected; there is no limit. On BLE
+  long text takes a moment to send (other output and the LCD mirror wait).
+
+
+6. Scripts
+----------
+  - The engine starts a script with an ordinary command: CALL file.fn
+    [args] (one function) or RUN name [args]. Scripts started by the engine
+    are looked for in /games/<argv[0]>/scripts/ first, then /scripts/: in
+    the mythos game, CALL pirates.boast runs
+    /games/mythos/scripts/pirates.s. One script at a time: a second one gets
+    "ERR script running" (an ordinary reply).
+  - While a script runs, all input belongs to the script (except !!DEVMODE,
+    and !! lines in dev mode). The script talks to the player itself (PRINT,
+    INPUT); a line typed while it is not at INPUT waits for its next INPUT.
+  - Lines still waiting when the script ends go to GAME_Q_INPUT, in order,
+    after the "SCRIPT ... END" event.
+  - The script talks to the engine with the command GAME <words>: the engine
+    gets a COMMAND message (text = the words) and answers with m->reply(...);
+    GET $v = GAME <words> gives the script that answer. The words are the
+    engine's to define (e.g. GAME SET boast won, GAME GET gold), except
+    START and STOP, which the system keeps. m->reply is valid until the
+    next gameGet(); not called by then, the system answers ERR no reply (the
+    script is waiting for it). GAME <words> with no engine: ERR no engine.
+  - The script's end arrives as an EVENT: "SCRIPT pirates.boast END" or
+    "SCRIPT pirates.boast ERR <why>".
+  - The engine's timers keep running while a script runs; events the
+    script does not take (no ON for that source) still reach the engine.
+
+
+7. Input, events, timers
+------------------------
+  Engine mode:
+  - Every line the player types goes to GAME_Q_INPUT - or, while a script
+    runs, to the script (section 6). The system's command parser does not
+    see it.
+  - Every event (<<BTN>>, <<IMU>>, <<UI>>, <<SYS>>, <<SCRIPT>> ...) goes to
+    GAME_Q_RT; the client does not get them.
+  - Engine timers: TIMER through gameCmd (the engine owns 6: TIMER_MAX_ENGINE
+    in src/timer.h); ticks arrive as GAME_M_TIMER.
+  - Lines and events are queued as they come and taken in turn: a line
+    typed while something is happening is not lost, it waits.
+  - Lines are at most 200 characters; blank lines are passed on (text "");
+    aliases do not apply; a !! line outside dev mode is ordinary text.
+  - Some lines never reach the engine - the system handles them first:
+    <<SCR ON>> / <<SCR OFF>> (LCD mirror), the web UI's <<PING>>, and
+    !!DEVMODE (section 8).
+
+  Disconnect: when the client goes, the engine gets EVENT "UI DISCONNECT"
+  and keeps running. If the client comes back on the same interface within
+  GAME_DISCONNECT_MS (60000), the engine gets EVENT "UI CONNECT" and the
+  game goes on; otherwise a STOP (GAME_STOP_SESSION). A connection on
+  another interface (the UI switching) is GAME_STOP_UI_SWITCH.
+
+
+8. Dev mode
+-----------
+  !!DEVMODE <password>|off    the one line that always works in engine
+                              mode. Lasts for the session: until !!DEVMODE
+                              off or the client disconnects.
+  The password (src/devpwd.h, devPasswordOk()): NV game.devpwd if it is set
+  (secret, redacted in exports), else derived from the firmware version:
+    - the version x.y.z written x.yy.zzz, dots removed (0.7.92 -> 007092)
+    - 1 added to every digit (1 1 8 1 10 3)
+    - each running sum (1 2 10 11 21 24) as a symbol: A=1 .. Z=26,
+      0=27 .. 9=36, then A=37 ... round again
+    - 0.7.92 -> ABJKUX
+  Upper or lower case both work. Not a secret - the version is shown on the
+  Wait screen and in <<UI CONNECT fw:...>> - just an easter egg that keeps
+  players from stumbling in.
+  In dev mode:
+  - Lines starting with !! go to the system (the rest of the line is a
+    command, its replies go to the client): !!HELP, !!INFO, !!TIMER ENGINE,
+    !!GAME STOP ...
+  - Events still go to the engine, and are also shown to the developer.
+  - In the stdio copy (GAME_M_IN) the line is "!!DEVMODE [redacted]".
+  - !!STOP NOW is handled where the line arrives, at once (not queued): it
+    stops the running script, cuts a long command short and throws away
+    what is queued: typed lines (the engine's and the script's) and
+    realtime messages (events, timer ticks). Critical STOP and OVERFLOW
+    messages are kept.
+
+
+9. Shared devices (locks)
+-------------------------
+  The engine task, a running script and dev-mode !! lines can all run
+  commands at the same time. The system keeps them apart per device, not
+  with one global lock, so only commands that share something wait for
+  each other (cmd.h cmdSetGroupLock(), built in 0.7.94):
+    - the screen: SCREEN, DRAW and TEXTBOX commands, and the system's own
+      screens (Wait, splash, SD manager, disk mode, ORIENT AUTO view flip),
+      one at a time (lcdLock(), recursive)
+    - OUTPUT commands (PRINT, PRINTG, DEBUG, GFX) one at a time; FILE
+      commands (FAPP, FCAT, FDIR, FSTAT, FDELETE) one at a time
+    - NV writes (NV ..., and every module's settings) one at a time
+    - the SD card (sdLock), the IMU, LED and buttons: their own locks
+  So a screen command waits for another screen command (e.g. an 800 ms
+  transition), but not for a WAIT, an NV GET or a file read. Lock order,
+  where one command needs two: screen, then SD.
+  For the engine this is invisible: gameCmd() just returns a little later
+  when the device was busy.
+
+
+  Known PoC limit: an engine that does not return within the grace is
+  deleted; if it was inside gameCmd() holding a device lock, that lock
+  stays taken (reboot). !!STOP NOW does not cut short a long gameCmd of
+  the engine (only a script's long command).
+
+
+10. A minimal engine (shape only)
+--------------------------------
+  void gameMain(int argc, const char *argv[])
+  {
+      gameMsg_t m;
+      gprint("Welcome.\n");
+      for (;;) {
+          gameGet(GAME_Q_RT | GAME_Q_INPUT, &m, -1);    /* sleep until something */
+          switch (m.type) {
+          case GAME_M_STOP:     /* save */ return;
+          case GAME_M_OVERFLOW: /* report the bug */ break;
+          case GAME_M_EVENT:    /* buttons, script ends ... */ break;
+          case GAME_M_TIMER:    /* timed happenings */ break;
+          case GAME_M_COMMAND:  m.reply("OK"); break;
+          case GAME_M_INPUT:    /* one turn */ break;
+          default:              break;
+          }
+      }
+  }
+
+  The demo engine src/engine/demo.c (GAME START demo [player]) uses every
+  part of this API; tests/demotest runs it on the PC on a stub API.

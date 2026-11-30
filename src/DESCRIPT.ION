@@ -67,4 +67,12 @@ webpath.c URL to SD path mapping (safe)
 webpath.h URL mapping API
 wifi_ap.c Wi-Fi access point
 wifi_ap.h Wi-Fi AP API
+game.h game engine API (the engine's side; GAME_API.txt)
+game_sys.h game engine: the system's hooks
+game.c engine mode: GAME command, engine task, routing, gameCmd, gprint
+gameq.h game engine queues (portable)
+gameout.h gameStdout(): conversion of output copies (portable)
+gameout.c gameStdout(): colour / glyph / escape conversion
+gameq.c game engine queues: realtime by time, input / stdio FIFO, OVERFLOW
+engine game engines built in (demo.c)
 DESCRIPT.ION file descriptions for this folder

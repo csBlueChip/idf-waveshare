@@ -7,6 +7,7 @@
 #include "esp_check.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "esp_attr.h"
 
 #include "cmd.h"
@@ -81,8 +82,11 @@ static void        textReport(int n, const textBox_t *b, cmdReply_t reply);
 
 /* ================= Public API ================= */
 
+static SemaphoreHandle_t s_unescLock;
+
 esp_err_t textInit(void)
 {
+	s_unescLock = xSemaphoreCreateMutex();
 	ESP_RETURN_ON_ERROR(cmdRegister("TBOX", CMD_G_TEXTBOX, 1, 8, textCmdBox,
 	                    "TBOX n - report box n\n"
 	                    "TBOX n x y w lines [speed] [font] [lead] - define box n\n"
@@ -746,10 +750,15 @@ const char *textUnescape(const char *in, char *out, size_t n)
 	if (n == 0) {
 		return NULL;
 	}
-	const char *err = ansiUnescape(in, tmp, sizeof(tmp));
-	if (err) {
-		return err;
+	if (s_unescLock) {					/* tmp: PRINT / FAPP / TEXT from several tasks */
+		xSemaphoreTake(s_unescLock, portMAX_DELAY);
 	}
-	snprintf(out, n, "%s", tmp);
-	return NULL;
+	const char *err = ansiUnescape(in, tmp, sizeof(tmp));
+	if (!err) {
+		snprintf(out, n, "%s", tmp);
+	}
+	if (s_unescLock) {
+		xSemaphoreGive(s_unescLock);
+	}
+	return err;
 }

@@ -5,6 +5,9 @@ test_serial.txt UART / USB UIs and log routing
 test_stepb1.txt Step B1: events, PRINT/DEBUG/FAPP/FCAT, LOG, WAIT, UI NEXT, NV, heartbeat
 test_scripts.txt scripts on the board (uses the scripts in sd/)
 scrtest PC tests of the script interpreter
+devtest PC test of the dev-mode password derivation, run by scrtest/run.sh
 helptest PC test of HELP (cmd.c): groups, order, colours, usage, run by scrtest/run.sh
+gametest PC test of the game engine queues (src/gameq.c), run by scrtest/run.sh
+demotest PC test of the demo game engine (src/engine/demo.c), run by scrtest/run.sh
 glyphtest PC test of glyph.c / ansi.c text graphics (GFX LOAD / SHOW), run by scrtest/run.sh
 DESCRIPT.ION file descriptions for this folder

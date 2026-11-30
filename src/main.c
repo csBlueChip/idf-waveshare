@@ -25,6 +25,7 @@
 #include "fm.h"
 #include "script.h"
 #include "timer_esp.h"
+#include "game_sys.h"
 #include "reset.h"
 #include "alias.h"
 #include "glyph.h"
@@ -50,7 +51,9 @@ static void appRun(void)
 	for (;;) {
 		uiReadLine(line, sizeof(line));		/* blocks, no CPU */
 		ESP_LOGI(TAG, "rx: %s", line);
-		scriptConsoleLine(line);		/* while a script runs: STOP / PAUSE / INPUT only */
+		if (!gameLine(line)) {			/* engine mode: the game's */
+			scriptConsoleLine(line);	/* while a script runs: STOP / PAUSE / INPUT only */
+		}
 	}
 }
 
@@ -96,6 +99,7 @@ void app_main(void)
 	ESP_ERROR_CHECK(btnInit());
 	ESP_ERROR_CHECK(scriptInit());
 	ESP_ERROR_CHECK(timerInit());
+	ESP_ERROR_CHECK(gameInit());
 	ESP_ERROR_CHECK(glyphInit());
 	ESP_ERROR_CHECK(aliasInit());			/* last: checks names against every command */
 	scriptBoot();					/* onBoot (NV sys.autorun 1) */

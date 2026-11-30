@@ -11,6 +11,7 @@
 #include "cmd.h"
 #include "script.h"
 #include "ui.h"
+#include "game_sys.h"
 
 #define TIMER_SLOTS	(TIMER_MAX_UI + TIMER_MAX_SCRIPT + TIMER_MAX_ENGINE)
 
@@ -168,5 +169,5 @@ static void timerEngineGive(int n)
 
 static const char *timerCmdEsp(int argc, char *argv[], cmdReply_t reply)
 {
-	return timerCmd(scriptIsCaller() ? TIMER_SCRIPT : TIMER_UI, argc, argv, reply);
+	return timerCmd(scriptIsCaller() ? TIMER_SCRIPT : gameIsCaller() ? TIMER_ENGINE : TIMER_UI, argc, argv, reply);
 }

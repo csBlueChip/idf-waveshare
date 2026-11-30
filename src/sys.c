@@ -1,3 +1,4 @@
+#include "game_sys.h"
 #include "sys.h"
 
 #include <stdio.h>
@@ -75,8 +76,20 @@ static void        sysLogLine(const char *line, bool debug, bool redact, cmdRepl
 
 /* ================= Public API ================= */
 
+/* OUTPUT and FILE commands share static buffers: one of each group at a time. */
+static SemaphoreHandle_t s_outLock, s_fileLock;
+static void sysOutLock(bool take)	{ take ? xSemaphoreTake(s_outLock, portMAX_DELAY) : xSemaphoreGive(s_outLock); }
+static void sysFileLock(bool take)	{ take ? xSemaphoreTake(s_fileLock, portMAX_DELAY) : xSemaphoreGive(s_fileLock); }
+
 esp_err_t sysInit(void)
 {
+	s_outLock  = xSemaphoreCreateMutex();
+	s_fileLock = xSemaphoreCreateMutex();
+	if (!s_outLock || !s_fileLock) {
+		return ESP_ERR_NO_MEM;
+	}
+	cmdSetGroupLock(CMD_G_OUTPUT, sysOutLock);
+	cmdSetGroupLock(CMD_G_FILE, sysFileLock);
 	s_boot = (nvGetInt("sys.bootcnt") + 1) & 0xFFFF;	/* count this boot */
 	char        num[8];
 	const char *k[] = { "sys.bootcnt" }, *v[] = { num };
@@ -900,6 +913,9 @@ bool sysRebootLater(void)
 
 static const char *sysCmdReboot(int argc, char *argv[], cmdReply_t reply)
 {
+	if (gameActive() && !gameIsCaller()) {
+		gameEnd(GAME_STOP_REBOOT);			/* the engine saves first (grace) */
+	}
 	return sysRebootLater() ? NULL : "reboot failed";
 }
 

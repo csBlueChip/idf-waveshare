@@ -107,6 +107,12 @@ void uiSend(const char *text);
 /* Same, without passing <<...>> events to a running script (script output). */
 void uiSendText(const char *text);
 
+/* Show the Wait screen (no client: e.g. after the game gave up waiting). */
+void uiShowWait(void);
+
+/* EVENTS: every source unmuted again (end of engine mode). */
+void uiEventsReset(void);
+
 /* data as it is (no glyphs / colour handling) to ui if it is still the active
  * UI, between whole messages. text: a serial port gets '\n' as "\r\n".
  * ESP_ERR_INVALID_STATE if ui is no longer active. (LCD mirror frames.) */

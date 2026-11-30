@@ -14,4 +14,5 @@ END
 
 FN after
   PRINT "welcome ($arg)"
+  # GAME START demo guest	# engine mode: the demo game (SD:/games/demo/)
 END

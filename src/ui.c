@@ -34,6 +34,7 @@
 #include "reset.h"
 #include "sd.h"
 #include "uimir.h"
+#include "game_sys.h"
 #include "timer_esp.h"
 
 static const char *TAG = "ui";
@@ -329,6 +330,9 @@ void uiSend(const char *text)
 	if (scriptEvent(text)) {			/* <<BTN|IMU|UI ...>> for a running script */
 		return;					/* its UI EVENTS 0/1 hides events from the client */
 	}
+	if (gameEvent(text)) {				/* engine mode: events go to the engine */
+		return;
+	}
 	uiSendText(text);
 }
 
@@ -359,6 +363,7 @@ void uiSendText(const char *text)
 	if (uiEvMuted(text)) {
 		return;						/* EVENTS src 0 */
 	}
+	gameStdioOut(text);					/* engine mode: a copy for its log */
 	char *gl = glyphApply(text, s_active);			/* glyph markers -> this UI's table */
 	if (gl) {
 		text = gl;
@@ -440,6 +445,10 @@ esp_err_t uiSelect(uiIf_t ifc)
 {
 	esp_err_t err = ESP_OK;
 
+	if (ifc != s_active && gameActive()) {
+		gameEnd(GAME_STOP_UI_SWITCH);			/* the engine first: STOP, 5 s grace */
+	}
+
 	xSemaphoreTake(s_switchLock, portMAX_DELAY);
 	if (ifc != s_active) {
 		uiStop(s_active);
@@ -461,6 +470,16 @@ esp_err_t uiSelect(uiIf_t ifc)
 	}
 	xSemaphoreGive(s_switchLock);
 	return err;
+}
+
+void uiShowWait(void)
+{
+	uiPost(UI_EV_START);				/* no client: the Wait screen */
+}
+
+void uiEventsReset(void)
+{
+	s_evMute = 0;
 }
 
 void uiDisable(void)
@@ -697,6 +716,12 @@ static void uiEvent(uint8_t kind)
 {
 	switch (kind) {
 	case UI_EV_START:
+		if (s_client && gameActive() && gameDisconnected()) {
+			s_client = false;			/* engine mode: the game waits for the client */
+			uiSend("<<UI DISCONNECT>>\n");		/* to the engine */
+			scriptClientGone();
+			break;
+		}
 		if (s_client) {
 			s_client = false;
 			uiSend("<<UI DISCONNECT>>\n");	/* no client to see it: for scripts */
@@ -713,6 +738,12 @@ static void uiEvent(uint8_t kind)
 	case UI_EV_CONNECT:
 		esp_timer_stop(s_bootPoll);
 		s_client = true;
+		if (gameReconnected()) {			/* engine mode: the game goes on */
+			char m[64];
+			snprintf(m, sizeof(m), "<<UI CONNECT fw:%s>>\n", esp_app_get_description()->version);
+			uiSend(m);				/* to the engine */
+			break;
+		}
 		{
 			char m[64];			/* the client's first message, with the firmware version */
 			snprintf(m, sizeof(m), "<<UI CONNECT fw:%s>>\n", esp_app_get_description()->version);

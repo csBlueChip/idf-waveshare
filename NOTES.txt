@@ -30,6 +30,10 @@ conversation context. Keep it current, like the README.
     kept.
   - Deliver files with download buttons (SendUserFile) when asked / after
     changes.
+  - Every version is zipped as "wavedemo (N).zip", N = minor*100 + patch
+    (0.8.0 -> 800, 0.8.1 -> 801); the previous zip is deleted.
+  - Game engine: define the API only (GAME_API.txt); the engine's parser,
+    data and logging are the user's business. Demo engine: src/engine/.
 
 
 2. BUILD AND TEST SETUP
@@ -38,7 +42,8 @@ conversation context. Keep it current, like the README.
   Project (the user's copy):   /mnt/user-data/outputs/wavedemo
     src/        firmware sources (ESP-IDF component)
     assets/     index.html (web UI, embedded), usbdrive.png
-    tests/      board test procedures (*.txt), scrtest/ (PC interpreter tests)
+    tests/      board test procedures (*.txt), scrtest/ (PC interpreter tests;
+                run.sh also runs devtest helptest glyphtest gametest demotest)
     sd/         SD card layout: images imu scrshots scripts(+data) sys www
     tools/      mkfont.py
     attic/      shelved experiments, not built (attic/tapzones: IMU tap zones,

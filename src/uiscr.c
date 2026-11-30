@@ -53,10 +53,87 @@ static void uiMscOnStart(void);
 static void uiResetOnStart(void);
 static void uiScrModeLine(void);
 static void uiScrVersion(void);
+static void uiScrStartL(uiIf_t ifc);
+static void uiScrFmL(const char *url);
+static void uiScrBootL(void);
+static void uiScrDisconnectL(uiIf_t ifc);
+static void uiScrConnectL(void);
+static void uiScrPasswordL(bool show);
+static void uiScrLinkL(bool up);
+static void uiScrResetModeL(void);
+static void uiScrResetMsgL(const char *a, const char *b);
 
 /* ================= Public API ================= */
 
+/* Every drawing entry takes the screen lock around all of its drawing (a
+ * script or the game engine may be drawing too). */
+
 void uiScrStart(uiIf_t ifc)
+{
+	lcdLock(true);
+	uiScrStartL(ifc);
+	lcdLock(false);
+}
+
+void uiScrFm(const char *url)
+{
+	lcdLock(true);
+	uiScrFmL(url);
+	lcdLock(false);
+}
+
+void uiScrBoot(void)
+{
+	lcdLock(true);
+	uiScrBootL();
+	lcdLock(false);
+}
+
+void uiScrDisconnect(uiIf_t ifc)
+{
+	lcdLock(true);
+	uiScrDisconnectL(ifc);
+	lcdLock(false);
+}
+
+void uiScrConnect(void)
+{
+	lcdLock(true);
+	uiScrConnectL();
+	lcdLock(false);
+}
+
+void uiScrPassword(bool show)
+{
+	lcdLock(true);
+	uiScrPasswordL(show);
+	lcdLock(false);
+}
+
+void uiScrLink(bool up)
+{
+	lcdLock(true);
+	uiScrLinkL(up);
+	lcdLock(false);
+}
+
+void uiScrResetMode(void)
+{
+	lcdLock(true);
+	uiScrResetModeL();
+	lcdLock(false);
+}
+
+void uiScrResetMsg(const char *a, const char *b)
+{
+	lcdLock(true);
+	uiScrResetMsgL(a, b);
+	lcdLock(false);
+}
+
+/* ---- the drawing itself (screen lock held) ---- */
+
+static void uiScrStartL(uiIf_t ifc)
 {
 	void (*onStart)(void) = NULL;
 	switch (ifc) {
@@ -88,7 +165,7 @@ void uiScrStart(uiIf_t ifc)
 	}
 }
 
-void uiScrFm(const char *url)
+static void uiScrFmL(const char *url)
 {
 	/* fade to black ; ROT 1|3 ; SCR AUTO 0 ; SD manager lines ; fade in */
 	s_shown = false;				/* not a Wait screen: no BOOT gestures */
@@ -106,7 +183,7 @@ void uiScrFm(const char *url)
 	uiScrFade(UISCR_FADE_IN_MS);
 }
 
-void uiScrBoot(void)
+static void uiScrBootL(void)
 {
 	/* SCR AUTO 1 ; SCR TR CUT ; CLS 0,0,0 ; BL scr.bl ; boot square (instant) */
 	lcdSetAutoUpdate(true);
@@ -116,7 +193,7 @@ void uiScrBoot(void)
 	lcdUpdateNoTr();
 }
 
-void uiScrDisconnect(uiIf_t ifc)
+static void uiScrDisconnectL(uiIf_t ifc)
 {
 	/* SCR AUTO 1 ; SCR TR FADE 200 ; CLS 0,0,0 ; then Wait */
 	s_shown = false;
@@ -126,7 +203,7 @@ void uiScrDisconnect(uiIf_t ifc)
 	uiScrStart(ifc);
 }
 
-void uiScrConnect(void)
+static void uiScrConnectL(void)
 {
 	/* SCR AUTO 0 ; ROT 0 ; SCR TR FADE 200 ; CLS 0,0,0 ; SCR UPD ; IMG splash ;
 	 * SCR TR FADE 800 ; SCR UPD ; SCR AUTO 1. IMU ORIENT: set by the caller
@@ -150,7 +227,7 @@ void uiScrConnect(void)
 	lcdSetAutoUpdate(true);
 }
 
-void uiScrPassword(bool show)
+static void uiScrPasswordL(bool show)
 {
 	if (!uiScrWantsButton()) {
 		return;
@@ -164,7 +241,7 @@ void uiScrSetLink(bool up)
 	s_link = up;
 }
 
-void uiScrLink(bool up)
+static void uiScrLinkL(bool up)
 {
 	s_link = up;
 	if (uiScrWantsButton()) {			/* Wi-Fi details screen is up */
@@ -189,7 +266,7 @@ void uiScrResetSet(int mode, bool noSd)
 	s_rstNoSd  = noSd;
 }
 
-void uiScrResetMode(void)
+static void uiScrResetModeL(void)
 {
 	if (s_shown && s_ifc == UI_RESET) {
 		uiScrModeLine();
@@ -197,7 +274,7 @@ void uiScrResetMode(void)
 	}
 }
 
-void uiScrResetMsg(const char *a, const char *b)
+static void uiScrResetMsgL(const char *a, const char *b)
 {
 	if (s_shown && s_ifc == UI_RESET) {
 		uiScrLine(UISCR_ROW_RSTMSG, "", a, UISCR_LINK_INK);

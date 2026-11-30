@@ -24,6 +24,7 @@ static EXT_RAM_BSS_ATTR cmdEntry_t s_cmds[CMD_MAX_COMMANDS];
 static int        s_cmdCount;
 static volatile bool s_disabled;
 static cmdPostHook_t s_postHook;
+static cmdLockFn_t   s_groupLock[CMD_GROUPS];
 static volatile cmdGate_t s_gate;
 
 static const char *cmdHelp(int argc, char *argv[], cmdReply_t reply);
@@ -90,6 +91,13 @@ int cmdCount(void)
 const char *cmdName(int i)
 {
 	return (i >= 0 && i < s_cmdCount) ? s_cmds[i].name : NULL;
+}
+
+void cmdSetGroupLock(cmdGroup_t g, cmdLockFn_t fn)
+{
+	if ((unsigned)g < CMD_GROUPS) {
+		s_groupLock[g] = fn;
+	}
 }
 
 void cmdSetGate(cmdGate_t gate)
@@ -182,7 +190,11 @@ void cmdExecute(const char *line, cmdReply_t reply)
 			continue;
 		}
 
-		const char *err;
+		const char  *err;
+		cmdLockFn_t  lock = s_groupLock[c->group];	/* its resource: one at a time */
+		if (lock) {
+			lock(true);
+		}
 		if (c->raw) {
 			/* rest of the original line after the name and ONE separator
 			 * (further spaces are kept: PRINT  x prints " x") */
@@ -207,6 +219,9 @@ void cmdExecute(const char *line, cmdReply_t reply)
 				} else {
 					snprintf(out, sizeof(out), "ERR usage: see HELP %s\n", c->name);	/* too many forms */
 				}
+				if (lock) {
+					lock(false);
+				}
 				reply(out);
 				return;
 			}
@@ -214,6 +229,9 @@ void cmdExecute(const char *line, cmdReply_t reply)
 		}
 		if (s_postHook) {
 			s_postHook();			/* e.g. push screen changes before replying */
+		}
+		if (lock) {
+			lock(false);
 		}
 		if (err) {
 			snprintf(out, sizeof(out), "ERR %s\n", err);

@@ -53,6 +53,13 @@ typedef const char *(*cmdRawHandler_t)(const char *args, cmdReply_t reply);
 /* Register a raw command (no tokenising, e.g. TEXT). */
 esp_err_t cmdRegisterRaw(const char *name, cmdGroup_t group, cmdRawHandler_t handler, const char *help);
 
+/* A lock for a group's commands: fn(true) before a command of group g runs,
+ * fn(false) after it (and the post hook). Two commands of the same locked
+ * group never overlap; commands of other groups can run meanwhile. Set by
+ * the module that owns the resource (lcd.c: SCREEN, DRAW, TEXTBOX). */
+typedef void (*cmdLockFn_t)(bool take);
+void cmdSetGroupLock(cmdGroup_t g, cmdLockFn_t fn);
+
 /* Optional function run after every executed command (e.g. screen update). */
 typedef void (*cmdPostHook_t)(void);
 esp_err_t cmdSetPostHook(cmdPostHook_t hook);

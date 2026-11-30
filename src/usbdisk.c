@@ -1,3 +1,4 @@
+#include "game_sys.h"
 #include "usbdisk.h"
 
 #include <stdio.h>
@@ -95,7 +96,9 @@ static void usbDiskTask(void *arg)
 	/* 1. shut down the user interface */
 	uiDisable();
 
-	/* 2. take the card for good - nothing else may touch it until reboot */
+	/* 2. take the screen (lock order: screen, then SD) and the card for good -
+	 * nothing else may touch them until reboot */
+	lcdLock(true);
 	sdLock();
 
 	/* 3. drive image, LED off, backlight down */
@@ -287,6 +290,9 @@ static const char *usbDiskCmd(int argc, char *argv[], cmdReply_t reply)
 			reply(text);
 		}
 		return err;
+	}
+	if (gameActive() && !gameIsCaller() && (argc == 0 || (argc == 1 && strcasecmp(argv[0], "WEB") == 0))) {
+		gameEnd(GAME_STOP_DISK);			/* the SD card is taken away from the engine */
 	}
 	if (argc >= 1) {				/* FILES WEB [STOP|EXIT]: SD manager (fm.c) */
 		if (strcasecmp(argv[0], "WEB") != 0 ||

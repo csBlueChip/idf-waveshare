@@ -1,0 +1,24 @@
+[rt only] rt:EVENT(IMU TAP t 100) rt:TIMER( t 200) rt:EVENT(BTN 1 SHORT t 300)
+[input only] in:INPUT(look t 150) in:INPUT(north t 120)
+[rt+input by time] in:INPUT(first t 400) rt:EVENT(same time t 400) rt:EVENT(late t 500)
+[stdio] io:OUT(kept t 11)
+[overflow] rt:OVERFLOW(input cnt 3) rt:EVENT(ev t 900) in:INPUT(in0 t 1000) in:INPUT(in1 t 1001) in:INPUT(in2 t 1002) in:INPUT(in3 t 1003)
+rt count 16
+first: OVERFLOW realtime cnt 2
+[after flush] rt:STOP( t 2)
+[NONE UTF8 SINGLE] ^[[31mred^[[92m green^[[44m blue^[[106m cyan^[[39m^[[49m C:\games\n -> red green blue cyan C:\games\n
+[ANSI UTF8 SINGLE] ^[[31mred^[[92m green^[[44m blue^[[106m cyan^[[39m^[[49m C:\games\n -> ^[[31mred^[[92m green^[[44m blue^[[106m cyan^[[39m^[[49m C:\games\n
+[IPN UTF8 SINGLE] ^[[31mred^[[92m green^[[44m blue^[[106m cyan^[[39m^[[49m C:\games\n -> \i1red\i92 green\p4 blue\p96 cyan\ip C:\\games\n
+[IPL UTF8 SINGLE] ^[[31mred^[[92m green^[[44m blue^[[106m cyan^[[39m^[[49m C:\games\n -> \irred\ilg green\pb blue\plc cyan\ip C:\\games\n
+[IPN UTF8 DOUBLE] ^[[31mred^[[92m green^[[44m blue^[[106m cyan^[[39m^[[49m C:\games\n -> \\i1red\\i92 green\\p4 blue\\p96 cyan\\ip C:\\\\games\n
+[NONE UTF8 DOUBLE] ^[[31mred^[[92m green^[[44m blue^[[106m cyan^[[39m^[[49m C:\games\n -> red green blue cyan C:\\games\n
+[NONE UTF8 SINGLE] <7><-><9> <|>x<|>^[[K^[(0q^[(B^[[1;33m!^[[0m^[[m_ -> ,-. |x|-!_
+[NONE ASCII SINGLE] <7><-><9> <|>x<|>^[[K^[(0q^[(B^[[1;33m!^[[0m^[[m_ -> ,-. |x|-!_
+[NONE GC SINGLE] <7><-><9> <|>x<|>^[[K^[(0q^[(B^[[1;33m!^[[0m^[[m_ -> \g7\g-\g9 \g|x\g|\g-!_
+[ANSI GC SINGLE] <7><-><9> <|>x<|>^[[K^[(0q^[(B^[[1;33m!^[[0m^[[m_ -> \g7\g-\g9 \g|x\g|^[[K^[(0q^[(B^[[1;33m!^[[0m^[[m_
+[IPL GC DOUBLE] <7><-><9> <|>x<|>^[[K^[(0q^[(B^[[1;33m!^[[0m^[[m_ -> \\g7\\g-\\g9 \\g|x\\g|\\g-\\iy!\\ip_
+[IPN GC SINGLE] no codes, no new line -> no codes, no new line
+[IPN UTF8 SINGLE] ^[[?25l^[[38;5;200mx -> x
+[NONE GC SINGLE] lqk^[(0lqk\n^[(0xax`^[(B xax\n^[(0mqj^[(Bmqj -> lqk\g7\g-\g9\n\g|\g#\g|` xax\n\g1\g-\g3mqj
+[NONE ASCII SINGLE] lqk^[(0lqk\n^[(0xax`^[(B xax\n^[(0mqj^[(Bmqj -> lqk,-.\n|#|` xax\n`-'mqj
+[ANSI GC SINGLE] lqk^[(0lqk\n^[(0xax`^[(B xax\n^[(0mqj^[(Bmqj -> lqk^[(0lqk\n^[(0xax`^[(B xax\n^[(0mqj^[(Bmqj

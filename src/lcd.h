@@ -119,6 +119,11 @@ esp_err_t lcdUpdate(void);
 /* Same, but never runs a transition and leaves a one-shot armed (typing). */
 esp_err_t lcdUpdateNoTr(void);
 
+/* The screen lock (recursive): drawing that is not a SCREEN / DRAW / TEXTBOX
+ * command (those take it in cmdExecute) takes it around its whole drawing.
+ * Order: the screen lock before sdLock(). */
+void lcdLock(bool take);
+
 /* Automatic update after each command (on by default). */
 void lcdSetAutoUpdate(bool on);
 bool lcdGetAutoUpdate(void);

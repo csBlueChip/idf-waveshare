@@ -158,6 +158,50 @@ char *glyphApply(const char *text, int ui)
 	return out;
 }
 
+char *glyphApplyTable(const char *text, const char *name)
+{
+	static char     tab[ANSI_GLYPHS][GLYPH_BYTES + 1];	/* s_loadLock */
+	static char     tabName[GLYPH_NAME_MAX + 1];
+	static unsigned tabGen;
+	if (!ansiGlyphHas(text) || !s_lock) {
+		return NULL;
+	}
+	char     file[sizeof(s_file)];
+	unsigned gen;
+	xSemaphoreTake(s_lock, portMAX_DELAY);
+	snprintf(file, sizeof(file), "%s", s_file);
+	gen = s_gen;
+	xSemaphoreGive(s_lock);
+	xSemaphoreTake(s_loadLock, portMAX_DELAY);
+	if (tabGen != gen || strcasecmp(name, tabName) != 0) {
+		glyphLoad(name, file, tab);
+		snprintf(tabName, sizeof(tabName), "%s", name);
+		tabGen = gen;
+	}
+	size_t len = 0;
+	for (const char *p = text; *p; p++) {
+		int i = ansiGlyphIndex((unsigned char)*p);
+		len += (i >= 0) ? strlen(tab[i]) : 1;
+	}
+	char *out = malloc(len + 1);
+	if (out) {
+		char *o = out;
+		for (const char *p = text; *p; p++) {
+			int i = ansiGlyphIndex((unsigned char)*p);
+			if (i >= 0) {
+				size_t l = strlen(tab[i]);
+				memcpy(o, tab[i], l);
+				o += l;
+			} else {
+				*o++ = *p;
+			}
+		}
+		*o = '\0';
+	}
+	xSemaphoreGive(s_loadLock);
+	return out;
+}
+
 const char *glyphActiveName(void)
 {
 	static char name[GLYPH_NAME_MAX + 1];

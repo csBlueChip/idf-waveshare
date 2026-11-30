@@ -75,6 +75,7 @@ static uint8_t                   s_phys;		/* rotation as mapped (ROT, SCR FLIP a
 
 /* web mirror (lcdMirror*): a copy of the panel and the part not yet taken */
 static SemaphoreHandle_t         s_mirLock;
+static SemaphoreHandle_t         s_scrLock;	/* the screen: lcdLock() */
 static uint16_t                 *s_mir;		/* PSRAM, NULL = mirror off */
 static void                    (*s_mirNotify)(void);
 static bool                      s_mirDirty;
@@ -127,6 +128,7 @@ static esp_err_t   lcdBlit(int x, int y, int w, int h);
 static esp_err_t   lcdSendBand(int x0, int x1, int y0, int y1);
 static void        lcdMarkDirty(int x, int y, int w, int h);
 static void        lcdAfterCommand(void);
+static void        lcdAfterCommand2(void);
 static esp_err_t   lcdPanelOrient(void);
 static esp_err_t   lcdBacklightInit(void);
 static void        lcdTextColours(uint16_t *fg, uint16_t *bg);
@@ -147,6 +149,7 @@ esp_err_t lcdInit(void)
 {
 	s_txDone  = xSemaphoreCreateBinary();
 	s_mirLock = xSemaphoreCreateMutex();
+	s_scrLock = xSemaphoreCreateRecursiveMutex();
 	s_buf    = heap_caps_malloc(LCD_BUF_PX * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
 	s_fb[0]  = heap_caps_calloc(LCD_FB_PX, sizeof(uint16_t), MALLOC_CAP_SPIRAM);
 	s_fb[1]  = heap_caps_calloc(LCD_FB_PX, sizeof(uint16_t), MALLOC_CAP_SPIRAM);
@@ -220,6 +223,9 @@ esp_err_t lcdInit(void)
 	                                                                      "SCR FLIP - show flip setting\n"
 	                                                                      "SCR FLIP P|L|PL|NONE - device upside down"), TAG, "cmd");
 	ESP_RETURN_ON_ERROR(cmdSetPostHook(lcdAfterCommand), TAG, "hook");
+	cmdSetGroupLock(CMD_G_SCREEN, lcdLock);		/* screen commands one at a time */
+	cmdSetGroupLock(CMD_G_DRAW, lcdLock);
+	cmdSetGroupLock(CMD_G_TEXTBOX, lcdLock);
 
 	ESP_LOGI(TAG, "ready %ux%u", s_w, s_h);
 	return ESP_OK;
@@ -309,9 +315,14 @@ esp_err_t lcdSetViewFlip(bool on)
 	if (on == s_vflip) {
 		return ESP_OK;
 	}
+	lcdLock(true);					/* called outside screen commands too (ORIENT AUTO) */
 	s_vflip = on;
-	ESP_RETURN_ON_ERROR(esp_lcd_panel_mirror(s_panel, !s_vflip, s_vflip), TAG, "mirror");
-	return lcdResend();				/* panel RAM is not re-mapped by itself */
+	esp_err_t err = esp_lcd_panel_mirror(s_panel, !s_vflip, s_vflip);
+	if (err == ESP_OK) {
+		err = lcdResend();			/* panel RAM is not re-mapped by itself */
+	}
+	lcdLock(false);
+	return err;
 }
 
 bool lcdGetViewFlip(void)
@@ -962,7 +973,26 @@ void lcdBootMarker(void)
 }
 
 /* Runs after every command (cmd post-hook). */
+void lcdLock(bool take)
+{
+	if (!s_scrLock) {
+		return;
+	}
+	if (take) {
+		xSemaphoreTakeRecursive(s_scrLock, portMAX_DELAY);
+	} else {
+		xSemaphoreGiveRecursive(s_scrLock);
+	}
+}
+
 static void lcdAfterCommand(void)
+{
+	lcdLock(true);					/* any command may have drawn */
+	lcdAfterCommand2();
+	lcdLock(false);
+}
+
+static void lcdAfterCommand2(void)
 {
 	if (s_auto) {
 		lcdUpdate();

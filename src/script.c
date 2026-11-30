@@ -1,3 +1,4 @@
+#include "game_sys.h"
 #include "script.h"
 #include "timer.h"
 
@@ -40,6 +41,7 @@
 static const char *TAG = "script";
 
 #define SCRIPT_DIR		SD_MOUNT_POINT "/scripts"
+#define SCRIPT_PATH_MAX		128
 #define SCRIPT_TASK_STACK	16384
 #define SCRIPT_TASK_PRIO	1		/* = main task: STOP is always read */
 #define SCRIPT_EV_TEXT		128		/* <<IMU TAP ...>> with tap values: ~80 */
@@ -54,6 +56,7 @@ typedef struct {
 	char              fn[SCR_NAME_MAX + 1];
 	bool              load;
 	bool              system;		/* BOOT watcher on */
+	bool              game;			/* started by the game engine */
 	SemaphoreHandle_t done;			/* given when the run ends (NULL: none) */
 	scrResult_t      *res;
 } scriptJob_t;
@@ -81,6 +84,7 @@ static char              s_curName[SCR_RUNNAME_MAX + 1];	/* script being run (IN
 static volatile bool     s_stopReq, s_pauseReq, s_abort;
 static volatile int      s_go = -1;
 static volatile bool     s_inputWait, s_inputHave;
+static volatile bool     s_gameRun;		/* the current run was started by the engine */
 static EXT_RAM_BSS_ATTR char s_inputLine[CMD_LINE_MAX + 1];
 static int64_t           s_lastYield;
 static int64_t           s_watchDown;
@@ -388,11 +392,23 @@ static bool scriptAutorun(void)
 	return nvGetInt("sys.autorun") == 1;
 }
 
-/* "name" -> SD:/scripts/name.s, "/sys/name" -> SD:/sys/name.s. false = bad name. */
+/* "name" -> SD:/scripts/name.s, "/sys/name" -> SD:/sys/name.s. false = bad name.
+ * Run by (or for) the game engine: SD:/games/<game>/scripts/name.s first. */
 static bool scriptPath(const char *name, char *out, size_t n)
 {
 	if (!nameOk(name, strlen(name))) {
 		return false;
+	}
+	const char *home = gameHome();
+	if (home && !scriptIsSys(name) && (gameIsCaller() || (scriptIsCaller() && s_gameRun))) {
+		struct stat st;
+		snprintf(out, n, "%s%s/scripts/%s.s", SD_MOUNT_POINT, home, name);
+		sdLock();
+		bool ok = sdEnsureMounted() == ESP_OK && stat(out, &st) == 0 && S_ISREG(st.st_mode);
+		sdUnlock();
+		if (ok) {
+			return true;
+		}
 	}
 	if (scriptIsSys(name)) {
 		snprintf(out, n, "%s/sys/%s.s", SD_MOUNT_POINT, name + SYS_PFX_LEN);
@@ -404,7 +420,7 @@ static bool scriptPath(const char *name, char *out, size_t n)
 
 static bool scriptExists(const char *name)
 {
-	char        path[sizeof(SCRIPT_DIR) + SCR_FNAME_MAX + 8];
+	char        path[SCRIPT_PATH_MAX];
 	struct stat st;
 	if (!scriptPath(name, path, sizeof(path))) {
 		return false;
@@ -419,7 +435,7 @@ static bool scriptExists(const char *name)
 static bool scriptStart(const char *name, const char *args, const char *fn, bool load, bool system,
                         bool wait, scrResult_t *res)
 {
-	scriptJob_t job = { .load = load, .system = system, .res = res };
+	scriptJob_t job = { .load = load, .system = system, .game = gameIsCaller(), .res = res };
 	snprintf(job.name, sizeof(job.name), "%s", name);
 	snprintf(job.args, sizeof(job.args), "%s", args ? args : "");
 	snprintf(job.fn, sizeof(job.fn), "%s", fn ? fn : "");
@@ -477,6 +493,7 @@ static void scriptTask(void *arg)
 		s_go        = -1;
 		s_inputWait = s_inputHave = false;
 		s_system    = job.system;
+		s_gameRun   = job.game;
 		s_running   = true;
 		s_lastYield = esp_timer_get_time() / 1000;
 		xSemaphoreTake(s_sig, 0);
@@ -501,6 +518,10 @@ static void scriptTask(void *arg)
 		s_abort   = false;
 		s_system  = false;
 		s_running = false;
+		if (s_gameRun) {
+			s_gameRun = false;
+			gameScriptEnded();		/* held lines back to the engine */
+		}
 		if (job.res) {
 			*job.res = r;
 		}
@@ -611,7 +632,7 @@ static void usbReply2(const char *text)
 
 char *scrHostRead(const char *name, size_t *len, const char **err)
 {
-	char        path[sizeof(SCRIPT_DIR) + SCR_FNAME_MAX + 8];
+	char        path[SCRIPT_PATH_MAX];
 	struct stat st;
 	if (!scriptPath(name, path, sizeof(path))) {
 		*err = "bad file name (letters, digits, '_'; system scripts /sys/name)";
@@ -708,6 +729,9 @@ void scrHostNotify(const char *text)
 		if (s_paused || strstr(text, " PAUSED ")) {
 			usbReply(text);			/* USB is the console while paused */
 		}
+		return;
+	}
+	if (gameEvent(text)) {				/* engine mode: to the engine */
 		return;
 	}
 	uiSendText(text);
@@ -925,6 +949,9 @@ int scrHostInput(char *out, size_t n, int ms)
 	int64_t end = ms < 0 ? -1 : esp_timer_get_time() / 1000 + ms;
 	s_inputHave = false;
 	s_inputWait = true;
+	if (gameHeldTake(s_inputLine, sizeof(s_inputLine))) {
+		s_inputHave = true;			/* typed before the INPUT */
+	}
 	int r = 0;
 	for (;;) {
 		if (s_stopReq) {
@@ -982,6 +1009,22 @@ int scrHostPause(void)
 #define SCRIPT_DATA_DIR		SCRIPT_DIR "/data"
 #define SCRIPT_SYS_DIR		SD_MOUNT_POINT "/sys"
 #define SCRIPT_SYS_DATA_DIR	SCRIPT_SYS_DIR "/data"
+
+bool scriptInputGive(const char *line)
+{
+	if (!s_running || !s_inputWait || s_inputHave) {
+		return false;
+	}
+	snprintf(s_inputLine, sizeof(s_inputLine), "%s", line);
+	s_inputHave = true;
+	xSemaphoreGive(s_sig);
+	return true;
+}
+
+bool scriptGameRun(void)
+{
+	return s_running && s_gameRun;
+}
 
 bool scriptIsCaller(void)
 {

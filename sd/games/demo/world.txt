@@ -1,0 +1,30 @@
+# world.txt - the demo game's world (src/engine/demo.c)
+#   room id          a new room (the first one is the start)
+#   name text        its title
+#   img name         IMG name drawn on entry (a PNG; missing = a grey note)
+#   exit dir id      n s e w to room id
+#   item name        an item lying here
+#   desc text        description (one line each, joined)
+
+room hall
+name Great Hall
+img hall
+exit n library
+exit e garden
+item candle
+desc A cold stone hall. Dust drifts in the light from a high window.
+desc Doors lead north and east.
+
+room library
+name Library
+img library
+exit s hall
+desc Shelves of crumbling books. A sphinx sits by the fire, watching
+desc you. Perhaps you could talk to it.
+
+room garden
+name Garden
+img garden
+exit w hall
+item coin
+desc An overgrown garden. A fountain trickles somewhere out of sight.

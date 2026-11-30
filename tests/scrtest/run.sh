@@ -112,5 +112,50 @@ else
 	fail=$((fail + 1))
 	echo "FAIL helptest (diff ../helptest/helptest.out ../helptest/helptest.got)"
 fi
+# dev-mode password derivation (tests/devtest)
+d="$here/../devtest"
+gcc -std=gnu11 -Wall -Wextra -Werror -g -O1 -I"$src" "$d/devtest.c" "$src/devpwd.c" -o "$out-dev"
+"$out-dev" > "$d/devtest.got" 2>&1 || true
+if [ "$1" = "-update" ]; then
+	cp "$d/devtest.got" "$d/devtest.out"
+fi
+if cmp -s "$d/devtest.got" "$d/devtest.out"; then
+	pass=$((pass + 1))
+	rm -f "$d/devtest.got"
+else
+	fail=$((fail + 1))
+	echo "FAIL devtest (diff ../devtest/devtest.out ../devtest/devtest.got)"
+fi
+# game engine queues (tests/gametest)
+q="$here/../gametest"
+gcc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g -O1 -I"$src" "$q/gametest.c" "$src/gameq.c" "$src/gameout.c" "$src/ansi.c" -o "$out-game"
+"$out-game" > "$q/gametest.got" 2>&1 || true
+if [ "$1" = "-update" ]; then
+	cp "$q/gametest.got" "$q/gametest.out"
+fi
+if cmp -s "$q/gametest.got" "$q/gametest.out"; then
+	pass=$((pass + 1))
+	rm -f "$q/gametest.got"
+else
+	fail=$((fail + 1))
+	echo "FAIL gametest (diff ../gametest/gametest.out ../gametest/gametest.got)"
+fi
+# demo game engine on a stub game API (tests/demotest); its card is a copy of sd/games
+q="$here/../demotest"
+d="$out-demo"
+rm -rf "$d" && mkdir -p "$d/demo_sd" && cp -r "$here/../../sd/games" "$d/demo_sd/"
+gcc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g -O1 -I"$q/stub" -I"$src" "$q/demotest.c" "$src/engine/demo.c" "$src/gameq.c" "$src/gameout.c" "$src/ansi.c" -o "$d/demotest"
+(cd "$d" && ./demotest) > "$q/demotest.got" 2>&1 || true
+rm -rf "$d"
+if [ "$1" = "-update" ]; then
+	cp "$q/demotest.got" "$q/demotest.out"
+fi
+if cmp -s "$q/demotest.got" "$q/demotest.out"; then
+	pass=$((pass + 1))
+	rm -f "$q/demotest.got"
+else
+	fail=$((fail + 1))
+	echo "FAIL demotest (diff ../demotest/demotest.out ../demotest/demotest.got)"
+fi
 echo "passed $pass, failed $fail"
 [ "$fail" = 0 ]

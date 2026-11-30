@@ -12,6 +12,8 @@
 #include "esp_attr.h"
 #include "esp_mac.h"
 #include "esp_random.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "nvs.h"
 
 #include "cmd.h"
@@ -93,6 +95,7 @@ static const nvKey_t s_keys[] = {
 	{ "telnet.gfx.ui",    "ascii",         nvChkGfx,   0,   0,     0 },
 	{ "ble.gfx.ui",       "ascii",         nvChkGfx,   0,   0,     0 },
 	{ "web.name",         "",              nvChkText,  0,   32,    0 },
+	{ "game.devpwd",      "",              nvChkText,  0,   31,    NV_SECRET },
 	{ "web.port",         "80",            nvChkInt,   1,   65535, 0 },
 	{ "web.captive",      "1",             nvChkInt,   0,   1,     0 },
 	{ "telnet.port",      "23",            nvChkInt,   1,   65535, 0 },
@@ -133,6 +136,7 @@ static const nvKey_t s_keys[] = {
 static EXT_RAM_BSS_ATTR char s_val[NV_COUNT][NV_VAL_MAX];	/* current values */
 static EXT_RAM_BSS_ATTR char s_stage[NV_COUNT][NV_VAL_MAX];	/* nvSetMany() working copy */
 static char         s_err[80];
+static SemaphoreHandle_t s_nvLock;	/* writers (nvSetMany, NV) one at a time - recursive */
 static bool         s_dry;		/* nvSetMany(): check only, store nothing */
 static EXT_RAM_BSS_ATTR char s_save[NV_COUNT][NV_VAL_MAX];	/* nvResetImport() */
 static const char   s_noSet[] = "no settings in file";
@@ -145,6 +149,8 @@ static const char *nvCross(char (*vals)[NV_VAL_MAX]);
 static bool        nvParseIp(const char *s, uint32_t *ip);
 static const char *nvFilePath(const char *name, char *path, size_t n);
 static const char *nvCmd(int argc, char *argv[], cmdReply_t reply);
+static const char *nvCmd2(int argc, char *argv[], cmdReply_t reply);
+static const char *nvSetMany2(int n, const char *keys[], const char *vals[], int *badIndex);
 
 /* ================= Public API ================= */
 
@@ -156,6 +162,10 @@ static int nvOrderCmp(const void *a, const void *b)
 
 esp_err_t nvInit(void)
 {
+	s_nvLock = xSemaphoreCreateRecursiveMutex();
+	if (!s_nvLock) {
+		return ESP_ERR_NO_MEM;
+	}
 	for (int i = 0; i < NV_COUNT; i++) {
 		s_order[i] = i;
 	}
@@ -234,6 +244,14 @@ float nvGetFloat(const char *key)
 }
 
 const char *nvSetMany(int n, const char *keys[], const char *vals[], int *badIndex)
+{
+	xSemaphoreTakeRecursive(s_nvLock, portMAX_DELAY);
+	const char *err = nvSetMany2(n, keys, vals, badIndex);
+	xSemaphoreGiveRecursive(s_nvLock);
+	return err;
+}
+
+static const char *nvSetMany2(int n, const char *keys[], const char *vals[], int *badIndex)
 {
 	if (badIndex) {
 		*badIndex = -1;
@@ -896,6 +914,14 @@ const char *nvImport(const char *name, cmdReply_t reply)
 /* ================= Command ================= */
 
 static const char *nvCmd(int argc, char *argv[], cmdReply_t reply)
+{
+	xSemaphoreTakeRecursive(s_nvLock, portMAX_DELAY);	/* one NV command at a time (statics, files) */
+	const char *err = nvCmd2(argc, argv, reply);
+	xSemaphoreGiveRecursive(s_nvLock);
+	return err;
+}
+
+static const char *nvCmd2(int argc, char *argv[], cmdReply_t reply)
 {
 	const char *sub = argv[0];
 	char        text[NV_VAL_MAX + 24];

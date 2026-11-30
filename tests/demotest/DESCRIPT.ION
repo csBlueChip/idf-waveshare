@@ -1,0 +1,5 @@
+. PC test of the demo engine (src/engine/demo.c) on a stub game API, run by ../scrtest/run.sh
+demotest.c the stub API and the list of lines and messages fed to the engine
+demotest.out expected output
+stub sd.h for the PC: the card is a folder
+DESCRIPT.ION file descriptions for this folder

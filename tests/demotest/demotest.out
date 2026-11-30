@@ -1,0 +1,235 @@
+[cmd BTN 1 1 0 0]
+[cmd CLS 000000]
+(p) \ilyDemo adventure\ip - player tester (help for commands)
+(g) \ilc7------------9
+\ilc| \ilyGreat Hall\ilc |
+\ilc1------------3
+[cmd IMG hall]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) A cold stone hall. Dust drifts in the light from a high window.
+Doors lead north and east.
+\ilgThere is a candle here.\ip
+\ilmExits: n e\ip
+> help
+(p) \ilyDEMO\ip: \ilglook n s e w take drop inv talk time save load
+\ilg      log on|off|colour|gfx|esc flood quit help\ip (BTN 1 = look)
+> take candle
+You take the candle.
+[cmd LED 40,20,0]
+[cmd TIMER 1 20000 20000]
+> inv
+You carry: candle (gold 0)
+[timer 1]
+The candle flickers.
+> n
+(g) \ilc7---------9
+\ilc| \ilyLibrary\ilc |
+\ilc1---------3
+[cmd IMG library]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) Shelves of crumbling books. A sphinx sits by the fire, watching
+you. Perhaps you could talk to it.
+\ilmExits: s\ip
+> talk
+[cmd CALL riddle.ask (replies to the client)]
+[GAME GET solved]
+  [reply] "0"
+[GAME SET solved 1]
+  [reply] ""
+[GAME ADD gold 10]
+  [reply] "10"
+[GAME FOO bar]
+  [reply] "ERR GAME: SET|GET|ADD gold|solved [n]"
+> w
+You cannot go that way.
+> s
+(g) \ilc7------------9
+\ilc| \ilyGreat Hall\ilc |
+\ilc1------------3
+[cmd IMG hall]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) A cold stone hall. Dust drifts in the light from a high window.
+Doors lead north and east.
+\ilmExits: n e\ip
+> e
+(g) \ilc7--------9
+\ilc| \ilyGarden\ilc |
+\ilc1--------3
+[cmd IMG garden]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) An overgrown garden. A fountain trickles somewhere out of sight.
+\ilgThere is a coin here.\ip
+\ilmExits: w\ip
+> take coin
+You take the coin.
+> drop candle
+You drop the candle.
+[cmd LED 0,0,0]
+[cmd TIMER 1 STOP]
+[event BTN 1 SHORT]
+(g) \ilc7--------9
+\ilc| \ilyGarden\ilc |
+\ilc1--------3
+[cmd IMG garden]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) An overgrown garden. A fountain trickles somewhere out of sight.
+\ilgThere is a candle here.\ip
+\ilmExits: w\ip
+> flood
+10 lines queued.
+(p) \ilr(the input queue lost 6 messages)\ip
+Time passes.
+Time passes.
+Time passes.
+Time passes.
+[event UI DISCONNECT]
+[event UI CONNECT fw:0.8.0]
+Welcome back.
+(g) \ilc7--------9
+\ilc| \ilyGarden\ilc |
+\ilc1--------3
+[cmd IMG garden]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) An overgrown garden. A fountain trickles somewhere out of sight.
+\ilgThere is a candle here.\ip
+\ilmExits: w\ip
+> log on
+logging on
+> inv
+You carry: coin (gold 10)
+[script] prompt (no new line): > look
+(g) \ilc7--------9
+\ilc| \ilyGarden\ilc |
+\ilc1--------3
+[cmd IMG garden]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) An overgrown garden. A fountain trickles somewhere out of sight.
+\ilgThere is a candle here.\ip
+\ilmExits: w\ip
+> log colour ipl
+[gameStdout 3 0 0]
+log colour ipl
+> log gfx gc
+[gameStdout 3 2 0]
+log gfx gc
+> look
+(g) \ilc7--------9
+\ilc| \ilyGarden\ilc |
+\ilc1--------3
+[cmd IMG garden]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) An overgrown garden. A fountain trickles somewhere out of sight.
+\ilgThere is a candle here.\ip
+\ilmExits: w\ip
+[script] raw DEC: ^[(0lqk^[(B
+> log esc double
+[gameStdout 3 2 1]
+log esc double
+> log colour ipn
+[gameStdout 2 2 1]
+log colour ipn
+> look
+(g) \ilc7--------9
+\ilc| \ilyGarden\ilc |
+\ilc1--------3
+[cmd IMG garden]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) An overgrown garden. A fountain trickles somewhere out of sight.
+\ilgThere is a candle here.\ip
+\ilmExits: w\ip
+> log colour ansi
+[gameStdout 1 2 1]
+log colour ansi
+> log gfx ascii
+[gameStdout 1 1 1]
+log gfx ascii
+> log esc single
+[gameStdout 1 1 0]
+log esc single
+> look
+(g) \ilc7--------9
+\ilc| \ilyGarden\ilc |
+\ilc1--------3
+[cmd IMG garden]
+(p) \ilk(no picture: file not found: /images/x.png)
+(p) An overgrown garden. A fountain trickles somewhere out of sight.
+\ilgThere is a candle here.\ip
+\ilmExits: w\ip
+> log colour red
+log on|off | log colour none|ansi|ipn|ipl | log gfx utf8|ascii|gc | log esc single|double
+> log off
+logging off
+> time
+time b0001_000002.310 (uptime), up 2310 ms
+> save
+Saved.
+> load
+Loaded.
+> xyzzy
+I don't understand that. (help)
+> 
+> quit
+[gameStop 0]
+Game saved. Goodbye.
+gameMain returned
+---- demo_sd/games/demo/tester/slot.sav
+room garden
+gold 10
+solved 1
+item candle garden
+item coin -
+---- demo_sd/games/demo/tester/log.txt
+b0001_000001.770 > logging on
+b0001_000001.780 < inv
+b0001_000001.800 > You carry: coin (gold 10)
+b0001_000001.810 > prompt (no new line): 
+b0001_000001.820 < look
+b0001_000001.840 > ,--------.
+b0001_000001.840 > | Garden |
+b0001_000001.840 > `--------'
+b0001_000001.850 > (no picture: file not found: /images/x.png)
+b0001_000001.860 > An overgrown garden. A fountain trickles somewhere out of sight.
+b0001_000001.860 > There is a candle here.
+b0001_000001.860 > Exits: w
+b0001_000001.870 < log colour ipl
+b0001_000001.890 > log colour ipl
+b0001_000001.900 < log gfx gc
+b0001_000001.920 > log gfx gc
+b0001_000001.930 < look
+b0001_000001.950 > \ilc\g7\g-\g-\g-\g-\g-\g-\g-\g-\g9\ip
+b0001_000001.950 > \ilc\g| \ilyGarden\ilc \g|\ip
+b0001_000001.950 > \ilc\g1\g-\g-\g-\g-\g-\g-\g-\g-\g3\ip
+b0001_000001.960 > \ilk(no picture: file not found: /images/x.png)\ip
+b0001_000001.970 > An overgrown garden. A fountain trickles somewhere out of sight.
+b0001_000001.970 > \ilgThere is a candle here.\ip
+b0001_000001.970 > \ilmExits: w\ip
+b0001_000001.980 > raw DEC: \g7\g-\g9
+b0001_000001.990 < log esc double
+b0001_000002.010 > log esc double
+b0001_000002.020 < log colour ipn
+b0001_000002.040 > log colour ipn
+b0001_000002.050 < look
+b0001_000002.070 > \\i96\\g7\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g9\\ip
+b0001_000002.070 > \\i96\\g| \\i93Garden\\i96 \\g|\\ip
+b0001_000002.070 > \\i96\\g1\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g3\\ip
+b0001_000002.080 > \\i90(no picture: file not found: /images/x.png)\\ip
+b0001_000002.090 > An overgrown garden. A fountain trickles somewhere out of sight.
+b0001_000002.090 > \\i92There is a candle here.\\ip
+b0001_000002.090 > \\i95Exits: w\\ip
+b0001_000002.100 < log colour ansi
+b0001_000002.120 > log colour ansi
+b0001_000002.130 < log gfx ascii
+b0001_000002.150 > log gfx ascii
+b0001_000002.160 < log esc single
+b0001_000002.180 > log esc single
+b0001_000002.190 < look
+b0001_000002.210 > ^[[96m,--------.^[[39m^[[49m^[[0m
+b0001_000002.210 > ^[[96m| ^[[93mGarden^[[96m |^[[39m^[[49m^[[0m
+b0001_000002.210 > ^[[96m`--------'^[[39m^[[49m^[[0m
+b0001_000002.220 > ^[[90m(no picture: file not found: /images/x.png)^[[39m^[[49m^[[0m
+b0001_000002.230 > An overgrown garden. A fountain trickles somewhere out of sight.
+b0001_000002.230 > ^[[92mThere is a candle here.^[[39m^[[49m^[[39m^[[49m^[[0m
+b0001_000002.230 > ^[[95mExits: w^[[39m^[[49m^[[39m^[[49m^[[0m
+b0001_000002.240 < log colour red
+b0001_000002.260 > log on|off | log colour none|ansi|ipn|ipl | log gfx utf8|ascii|gc | log esc single|double
+b0001_000002.270 < log off

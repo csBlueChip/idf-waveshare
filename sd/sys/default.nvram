@@ -15,6 +15,7 @@ btn.rpt=0
 btn.touch=0.015
 disk.read=0,255,0
 disk.write=255,0,0
+!game.devpwd=
 imu.arange=4
 imu.arate=224
 imu.gcal=

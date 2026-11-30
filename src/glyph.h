@@ -49,6 +49,10 @@ bool glyphNameOk(const char *name);
  * ASCII in place is the caller's fallback). */
 char *glyphApply(const char *text, int ui);
 
+/* As glyphApply with the table called name (ascii, utf8, ...) instead of a
+ * UI's; its own cache, so the UI's table stays loaded. */
+char *glyphApplyTable(const char *text, const char *name);
+
 /* Table name of the current UI ($.gfx); ascii with no client. */
 const char *glyphActiveName(void);
 

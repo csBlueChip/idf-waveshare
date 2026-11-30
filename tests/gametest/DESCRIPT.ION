@@ -1,0 +1,4 @@
+. PC test of the game engine queues (src/gameq.c), run by ../scrtest/run.sh
+gametest.c the test: order, enable, overflow, flush; gameStdout conversion (gameout.c)
+gametest.out expected output
+DESCRIPT.ION file descriptions for this folder

@@ -1,7 +1,7 @@
 WAVEDEMO - Waveshare ESP32-S3-LCD-1.47B resource demo
 =====================================================
 
-Firmware 0.7.92, ESP-IDF v6.1. Command UI over BLE, telnet or web.
+Firmware 0.8.2, ESP-IDF v6.1. Command UI over BLE, telnet or web.
 
 
 1. UI
@@ -689,6 +689,30 @@ Scripts (SD:/scripts/name.s; language: SCRIPTING.txt, section 9 here)
   While INPUT waits only the !! forms are commands: any other line,
   "stop" included, is the input text.
 
+Game engine (engine mode; API for engine writers: GAME_API.txt)
+
+  GAME START game [args]        start the built-in engine (src/engine/) on
+                                SD:/games/game/ ("quoted words" = one arg);
+                                ERR already on / no client. From then on
+                                every typed line and every event goes to
+                                the engine, not to the commands.
+                                Demo: GAME START demo [player]
+  GAME STOP                     end engine mode (the engine saves; 5 s
+                                grace); ERR no engine
+  GAME words                    (scripts) a request to the engine; GET $v =
+                                GAME words gives its answer; ERR no engine
+  In engine mode:
+    !!DEVMODE password|off      dev mode for the session (NV game.devpwd,
+                                else the version password); then !!command
+                                runs a system command and events are shown
+                                too; !!STOP NOW flushes the engine's input
+    The client may drop: the game waits 60 s for it on the same
+    interface, else it ends. A UI switch, FILES and REBOOT end it first.
+    Demo game: log on|off, log colour none|ansi|ipn|ipl, log gfx
+    utf8|ascii|gc, log esc single|double (log.txt format, gameStdout).
+    Scripts the engine runs are looked for in SD:/games/game/scripts/
+    first; while one runs it owns the typed lines.
+
 
 3. NV VARIABLES
 ---------------
@@ -738,6 +762,9 @@ Scripts (SD:/scripts/name.s; language: SCRIPTING.txt, section 9 here)
                                empty: "wavedemo". SD:/sys/uiname.txt (first
                                line, spaces allowed) wins over it
   web.port     80              web UI port 1..65535
+  game.devpwd  (empty)         game engine dev-mode password (secret), 0..31
+                               chars; empty: derived from the firmware
+                               version (GAME_API.txt section 8)
   web.captive  1               1 = captive portal: DNS answers every name,
                                unknown URLs redirect to the web UI;
                                0 = no DNS server, unknown URLs get 404
@@ -803,6 +830,10 @@ failed" if it was pulled during a write); a re-inserted card is mounted
 at its next use.
 
   /scripts/             scripts name.s (RUN)
+  /games/               game engine data: /games/<game>/ (GAME START game;
+                        scripts/ searched first for its scripts). demo/:
+                        world.txt, scripts/riddle.s; per player
+                        <player>/slot.sav and log.txt (made by the game)
   /images/              PNG images for IMG (name.png: no spaces,
                         not all digits, unique ignoring case) and text
                         images for GFX SHOW (name.gfx; demo.gfx)

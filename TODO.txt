@@ -269,6 +269,24 @@ To do
      once; TIMER 2 500 500 -> repeats; TIMER lists with owner:ui; EVENTS
      TIMER 0 mutes; disconnect clears them. RUN ask (TIMER 1 200 200) and
      TIMER SCRIPT while it runs; TIMER ENGINE -> ERR no engine.
+ 53. Board test (0.7.94) - locks: RUN a drawing script (shapes / demo) while
+     typing CLS, IMG and TEXT on the UI (!! lines): no torn frames, no hang;
+     Wait / splash screens appear cleanly; NV SET during a script that sets
+     NV; IMU ORIENT AUTO while drawing.
+ 54. Board test (0.8.0) - game engine: copy sd/games/ to the card. GAME
+     START demo tim: look, take candle (LED, "flickers" every 20 s), n,
+     talk (riddle.s from /games/demo/scripts: answer piano, gold 10;
+     typed-ahead lines wait for INPUT), BTN 1 = look, flood (OVERFLOW
+     input 6), log on / inv / log off (tim/log.txt), quit (slot.sav).
+     Again: restored. GAME START twice: ERR already on; GAME STOP saves.
+     !!DEVMODE abklmn (0.8.0), !!TIMER, !!STOP NOW
+     during talk. Drop the client: comes back within 60 s = "Welcome
+     back", later = Wait screen. UI switch / FILES / REBOOT end it first.
+ 55. Board test (0.8.1) - gameStdout: GAME START demo tim, log on, log
+     colour none / ansi / ipn / ipl, log gfx utf8 / ascii / gc, log esc
+     single / double, each with look; check tim/log.txt (utf8 box chars,
+     no ESC with none, every \ doubled with double). The client unchanged.
+     0.8.2: GFX MODE dec on the client: the log still gets utf8 / ascii / gc.
 
 On hold
  36. Tap zones (shelved 0.7.58 - unstable / unreliable): IMU tap position
