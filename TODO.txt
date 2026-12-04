@@ -273,7 +273,30 @@ To do
      typing CLS, IMG and TEXT on the UI (!! lines): no torn frames, no hang;
      Wait / splash screens appear cleanly; NV SET during a script that sets
      NV; IMU ORIENT AUTO while drawing.
- 54. Board test (0.8.0) - game engine: copy sd/games/ to the card. GAME
+ 60. Board test (0.8.8) - talk: during the riddle the console shows
+     "ram script hello: parsed" (a load while a script runs); answer
+     piano: <<SCRIPT riddle.ask END|1>> (dev mode shows it), "The sphinx
+     nods slowly"; wrong: END|0; again: END|done. RUN a script with EXIT 3
+     in main -> END|3, with EXIT "x y" in a function -> END|x y (0.8.9). Speed:
+     loops and expressions no slower than 0.8.7 (TLS context pointer).
+ 59. Board test (0.8.7) - RAM scripts: GAME START demo: console shows
+     "ram script riddle: parsed", "hello: parsed" and the nosuch error
+     line; talk (riddle from RAM), hello (three CALLs chained on END, each
+     "load 0 ms"); !!DEVMODE then !!LIST (ram lines first), !!LIST hello,
+     !!CALL hello.greet x 9, !!LOAD hello + STEP; a deliberate ERR in a RAM
+     script shows ram:name:line; GAME STOP, then LIST: no ram lines; card
+     scripts (RUN count) unchanged, load time as before.
+ 58. Board test (0.8.6) - CLS 0, LED 0 (off), FCIRC 86 160 20 0, NV SET
+     disk.read 0; CLS 00 -> ERR colour must be 0, r,g,b ... Script END:
+     RUN count, then RUN shapes sent the moment <<SCRIPT count END>>
+     arrives - accepted; engine: CALL a.x, on its END CALL b.y at once -
+     no "script running"; lines typed during a script come after END.
+ 54. Board test (0.8.0, pictures 0.8.5) - game engine: copy sd/games/
+     and sd/images/ to the card. Pictures: in portrait the game turns to
+     landscape (back to the old ROT at the end; in landscape untouched);
+     hall + candle on the floor, take it (gone), library dark / lit with
+     the candle carried or dropped there, garden + coin; one update per
+     view (no flicker). GAME START demo tim reset: a new game. GAME
      START demo tim: look, take candle (LED, "flickers" every 20 s), n,
      talk (riddle.s from /games/demo/scripts: answer piano, gold 10;
      typed-ahead lines wait for INPUT), BTN 1 = look, flood (OVERFLOW
@@ -287,6 +310,19 @@ To do
      single / double, each with look; check tim/log.txt (utf8 box chars,
      no ESC with none, every \ doubled with double). The client unchanged.
      0.8.2: GFX MODE dec on the client: the log still gets utf8 / ascii / gc.
+ 56. Board test (0.8.3) - UI HINT: web UI: UI HINT "go north" (grey text
+     in the box), UI HINT (reply "go north"), UI HINT "" ("command"),
+     UI HINT "\ilr red \g7" (no colour, a glyph); GET $h = UI HINT in a
+     script that sets another one: the old one is back after it ends;
+     GAME START demo: set one from dev mode (!!UI HINT x), GAME STOP:
+     the old one back; reload the page: "command". Telnet / BLE app:
+     nothing until <<HINT ON>>, then <<HINT text>> lines; <<HINT OFF>>.
+ 57. Board test (0.8.4) - CLOCK after boot (set:0, uptime, date:b....);
+     CLOCK 1796135405 -> <<SYS TIME ... adj:new>>, CLOCK set:1 date:
+     2026-12-01; CLOCK +%a %b %e %H:%M:%S %Y (spaces kept, ';');
+     CLOCK 5 -> ERR bad time; telnet / BLE: send <<TIME n>> (no reply,
+     <<SYS TIME>>), also during a script and in GAME START demo; web UI
+     connect still sets it; GET $c = CLOCK in a script.
 
 On hold
  36. Tap zones (shelved 0.7.58 - unstable / unreliable): IMU tap position

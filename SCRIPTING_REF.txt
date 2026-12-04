@@ -42,7 +42,7 @@ FILES     <home>/data/file.txt (/scripts/data, /sys/data), positions from 1
 CONTROL   IF e / ELIF e / ELSE / END
           LOOP $v = a TO b [STEP n] / END      LOOP WHILE e / END
           LOOP n TIMES / END                   LOOP FOREVER / END
-          BREAK [n]   NEXT [n|$v]   GOTO label   :label   EXIT
+          BREAK [n]   NEXT [n|$v]   GOTO label   :label   EXIT [e]
           SWITCH [~]e / v) / a|b) / 1..5) / *) / END   (no fall-through)
 
 FUNCTIONS FN name [$a ...] / RETURN [e] / END

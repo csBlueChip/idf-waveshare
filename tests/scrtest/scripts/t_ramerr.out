@@ -1,0 +1,4 @@
+[ram r_two: parsed, 1 parse(s) so far]
+[ram r_lib: parsed, 2 parse(s) so far]
+<<SCRIPT t_ramerr ERR ram:r_lib:14: divide by zero>>
+[result ERROR, run 1: 2 file(s) parsed]

@@ -53,7 +53,7 @@ esp_err_t ledInit(void)
 		return err;
 	}
 
-	return cmdRegister("LED", CMD_G_HARDWARE, 1, 1, ledCmd, "LED colour - set LED colour (r,g,b or RRGGBB)");
+	return cmdRegister("LED", CMD_G_HARDWARE, 1, 1, ledCmd, "LED colour - set LED colour (0 = off, r,g,b, RRGGBB or @h,s,l)");
 }
 
 esp_err_t ledSetRgb(uint8_t r, uint8_t g, uint8_t b)

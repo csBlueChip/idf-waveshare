@@ -351,7 +351,7 @@ esp_err_t __wrap_sdmmc_write_sectors(sdmmc_card_t *card, const void *src, size_t
 	return err;
 }
 
-/* NV colour (r,g,b or RRGGBB, already checked by NV) -> rgb[3]. */
+/* NV colour (0, r,g,b, RRGGBB or @h,s,l, already checked by NV) -> rgb[3]. */
 static void usbDiskLoadColour(const char *key, uint8_t rgb[3])
 {
 	if (!cmdParseColour(nvGet(key), rgb)) {

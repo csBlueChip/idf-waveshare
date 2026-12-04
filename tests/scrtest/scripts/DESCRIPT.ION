@@ -88,4 +88,28 @@ lib.s library for CALL lib.fn tests
 shapes.s spec example library (drawPoly n cx cy r colour [fill]; same as sd/scripts/shapes.s)
 t_printg.s PRINTG, \gX, glyphs in variables, ASCII in files, $.gfx
 t_shapes.s shapes.drawPoly: outline, filled, usage cases
+t_ram.s RAM scripts: r_lib / r_two parsed once (-ram), linked into 3 runs; card r_card loaded per run; load errors; LIST
+t_ram.opt extra arguments for t_ram.s
+t_ram.out expected output of t_ram.s
+t_ramerr.s a run-time error inside a RAM script is reported as ram:r_lib:line
+t_ramerr.opt extra arguments for t_ramerr.s
+t_ramerr.out expected output of t_ramerr.s
+r_lib.s RAM script for t_ram: .CONST, INSERT r_inc, CALLs r_two (RAM) and r_card (card)
+r_inc.s INSERTed into r_lib when it is parsed
+r_two.s second RAM script, CALLed by r_lib
+r_card.s card script CALLed by a RAM script (loaded per run)
+r_bad.s RAM script with a load error (block without END)
+t_ramlive.s RAM scripts loaded / forgotten while a script runs (XRAM / XUNRAM); the run keeps what it uses
+t_ramlive.opt extra arguments for t_ramlive.s
+t_ramlive.out expected output of t_ramlive.s
+r_new.s RAM script loaded mid-run by t_ramlive
+t_end1.s EXIT 42 in main: END|42
+t_end1.out expected output of t_end1.s
+t_end2.s EXIT "text" inside a function: END|text (always END)
+t_end2.out expected output of t_end2.s
+t_end3.s a CALL run (-fn ask): RETURN in its function is END|1
+t_end3.opt extra arguments for t_end3.s
+t_end3.out expected output of t_end3.s
+t_end4.s RETURN "" in main: END| (an empty value)
+t_end4.out expected output of t_end4.s
 DESCRIPT.ION file descriptions for this folder

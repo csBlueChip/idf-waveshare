@@ -54,6 +54,7 @@ static char                s_args[GAME_ARGBUF];
 static const char         *s_argv[GAME_ARGS_MAX];
 static int                 s_argc;
 static char                s_home[48];		/* /games/<game> */
+static char                s_hintSaved[CMD_LINE_MAX + 1];	/* UI HINT before GAME START */
 static char                s_after[CMD_LINE_MAX + 1];	/* to run when engine mode has ended */
 static esp_timer_handle_t  s_awayTimer;
 
@@ -200,14 +201,36 @@ bool gameHeldTake(char *out, size_t n)
 	return got;
 }
 
-void gameScriptEnded(void)
+/* "<<X ...>>\n" -> "X ..." in ev. false = not an event line. */
+static bool gameEvText(const char *text, char *ev, size_t n)
+{
+	if (text[0] != '<' || text[1] != '<') {
+		return false;
+	}
+	size_t l = strlen(text);
+	while (l > 0 && (text[l - 1] == '\n' || text[l - 1] == '\r')) {
+		l--;
+	}
+	if (l < 4 || text[l - 1] != '>' || text[l - 2] != '>') {
+		return false;
+	}
+	snprintf(ev, n, "%.*s", (int)(l - 4 < n - 1 ? l - 4 : n - 1), text + 2);
+	return true;
+}
+
+bool gameScriptEnded(const char *endText)
 {
 	if (!gameActive()) {
-		return;
+		return false;
 	}
+	char ev[160];
+	bool sent = endText && gameEvText(endText, ev, sizeof(ev));
 	gameTime_t t;
 	gameNow(&t);
 	xSemaphoreTake(s_lock, portMAX_DELAY);
+	if (sent) {						/* END first, then the lines typed ahead */
+		gqPut(GAME_Q_RT, GAME_M_EVENT, ev, 0, 0, 0, NULL, &t);
+	}
 	for (int i = 0; i < s_nHeld; i++) {			/* left over: the engine's turns */
 		gqPut(GAME_Q_INPUT, GAME_M_INPUT, s_held[i], 0, 0, 0, NULL, &t);
 		free(s_held[i]);
@@ -215,6 +238,10 @@ void gameScriptEnded(void)
 	s_nHeld = 0;
 	xSemaphoreGive(s_lock);
 	xSemaphoreGive(s_sig);
+	if (sent && s_dev) {
+		uiSendText(endText);				/* the developer sees it too */
+	}
+	return sent;
 }
 
 bool gameEvent(const char *text)
@@ -230,7 +257,7 @@ bool gameEvent(const char *text)
 		return false;
 	}
 	char ev[160];
-	snprintf(ev, sizeof(ev), "%.*s", (int)(l - 4 < sizeof(ev) - 1 ? l - 4 : sizeof(ev) - 1), text + 2);
+	gameEvText(text, ev, sizeof(ev));
 	gamePut(GAME_Q_RT, GAME_M_EVENT, ev, 0, 0, 0, NULL);
 	if (s_dev) {
 		uiSendText(text);				/* the developer sees it too */
@@ -311,6 +338,16 @@ void gameEnd(gameStop_t reason)
 	xSemaphoreGive(s_endLock);
 }
 
+const char *gameScript(const char *name, const char *p, size_t len)
+{
+	return gameActive() ? scriptRamSet(name, p, len) : "no engine";
+}
+
+const char *gameScriptFile(const char *name, const char *file)
+{
+	return gameActive() ? scriptRamFile(name, file) : "no engine";
+}
+
 bool gameIntercept(const char *line)
 {
 	if (!gameIsCaller()) {
@@ -319,7 +356,8 @@ bool gameIntercept(const char *line)
 	char w1[16] = "", w2[16] = "";
 	sscanf(line, "%15s %15s", w1, w2);
 	gameStop_t r;
-	if (!strcasecmp(w1, "UI") && w2[0] && strcasecmp(w2, "DEFAULT") && strcasecmp(w2, "EVENTS")) {
+	if (!strcasecmp(w1, "UI") && w2[0] && strcasecmp(w2, "DEFAULT") && strcasecmp(w2, "EVENTS") &&
+	    strcasecmp(w2, "HINT")) {
 		r = GAME_STOP_UI_SWITCH;
 	} else if (!strcasecmp(w1, "FILES") && (!w2[0] || !strcasecmp(w2, "WEB"))) {
 		r = GAME_STOP_DISK;
@@ -573,6 +611,8 @@ static void gameFinish(gameStop_t reason)
 	glyphSessionEnd();
 	uiEventsReset();
 	gameStdout(GAME_COL_NONE, GAME_GFX_UTF8, GAME_ESC_SINGLE);
+	scriptRamClear();					/* one in use goes when its run ends */
+	uiHintSet(s_hintSaved);					/* the UI's hint back */
 	if (s_after[0]) {
 		uiRunMain(gameRunAfter, 0);
 	}
@@ -652,6 +692,8 @@ static const char *gameCmdGame(const char *args, cmdReply_t reply)
 		s_dev      = false;
 		s_away     = false;
 		gameStdout(GAME_COL_NONE, GAME_GFX_UTF8, GAME_ESC_SINGLE);
+		uiHintGet(s_hintSaved, sizeof(s_hintSaved));
+		scriptRamClear();				/* none left from an earlier game */
 		s_cmdOpen  = false;
 		s_ui       = uiActive();
 		s_state    = GS_RUNNING;

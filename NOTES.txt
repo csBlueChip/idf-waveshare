@@ -492,3 +492,21 @@ conversation context. Keep it current, like the README.
   recovered).
   While implementing, record progress here (files written, tests passing,
   what is next) so a context loss loses nothing.
+
+  RAM scripts (0.8.7) - the riskiest interpreter change so far:
+  scrPrepare (scr_load.c) parses one module (with INSERTs) in the global
+  scr context and moves it into a scrImage_t (module, sources, .CONST,
+  .STACK / .FILES; flags shared). scrLoadModule asks scrHostImage(name)
+  first and links the image (sources appended, statement src indexes
+  shifted to the run, consts copied, literal CALLs loaded as a load would);
+  scrUnloadAll never frees shared parts. script.c keeps the table and
+  s_runLock (held by a run, a parse, and CALL's scrFnCheck) so the context
+  is never used twice; the table changes only with no run. Card scripts
+  take the old path unchanged (all 52 earlier PC tests identical).
+  0.8.8: scrCtxOwn (_Thread_local) gives scrPrepare its own context, so a
+  RAM script parses in the engine task while a script runs; `scr` reads
+  scrCtxOwn ? scrCtxOwn : scrCtxP (the shared run context, still what the
+  console helpers read). Loader statics (heredoc, pre-text) moved into the
+  context. Images are reference-counted: the table holds one, each run that
+  links one holds one (scrHostImage gives it, scrUnloadAll drops it).
+  The language has no CALL $var.fn: literal CALL targets load with the run.

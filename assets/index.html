@@ -209,8 +209,10 @@
 	}
 
 	/* ---------- connection ---------- */
+	var hint = "";				/* <<HINT text>> from the board (UI HINT); "" = "command" */
 	function setConnected(on) {
 		btn.disabled = !on;
+		if (on) hint = "";		/* a new session: the board sends its hint again */
 		inp.placeholder = on ? "command" : "disconnected - reconnecting...";
 	}
 	/* Reconnect loop. A WebSocket is only started once the board answers a plain
@@ -294,6 +296,12 @@
 				var c = [led[1], led[2], led[3]].map(Number), off = !(c[0] || c[1] || c[2]);
 				c = c.map(function (v) { return off ? 0 : Math.round(v * 0.7 + 0x99 * 0.3); });	/* softer, like the real LED */
 				mir.style.setProperty("--led", "rgb(" + c.join(",") + ")");
+				return;
+			}
+			var h = /^<<HINT(?: (.*))?>>\n?$/.exec(e.data);	/* the command box hint */
+			if (h) {
+				hint = h[1] || "";
+				inp.placeholder = hint || "command";
 				return;
 			}
 			addMsg(e.data);

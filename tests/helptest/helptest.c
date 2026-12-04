@@ -46,10 +46,15 @@ int main(void)
 	            "BTN n s l d [TACT|TOUCH] - enable button n");
 	cmdRegister("LED", CMD_G_HARDWARE, 1, 1, nop, "LED colour - set LED colour (r,g,b or RRGGBB)");
 	cmdRegister("INFO", CMD_G_SYSTEM, 0, 0, nop, "INFO - hardware and firmware info");
+	cmdRegisterRaw("CLOCK", CMD_G_SYSTEM, nopRaw, "CLOCK - ts:.. epoch:.. time:hh;mm;ss set:0|1 date:yyyy-mm-dd (date last)\n"
+	               "CLOCK +format - the same, date in that strftime format (as date +...)\n"
+	               "CLOCK n - set the clock: n = local time, seconds since 1970");
 	cmdRegister("IMU", CMD_G_SENSORS, 0, 4, nop,
 	            "IMU REC ms name|* [-f] - record to /imu/name.csv\n"
 	            "IMU SIGMO ms [REPEAT] - significant motion");
-	cmdRegister("UI", CMD_G_CONSOLE, 0, 2, nop, "UI BLE|TELNET|WEB|UART|USB|MSC DEFAULT - switch, and make it the boot default");
+	cmdRegisterRaw("UI", CMD_G_CONSOLE, nopRaw, "UI BLE|TELNET|WEB|UART|USB|MSC DEFAULT - switch, and make it the boot default\n"
+	               "UI HINT - the command box hint, as set (\"\" = none)\n"
+	               "UI HINT text - set it (PRINT rules, no colour; \"\" = none)");
 	cmdRegister("FCAT", CMD_G_FILE, 1, 4, nop, "FCAT file [start [count]] [>DEBUG] - show a data file");
 	cmdRegisterRaw("PRINT", CMD_G_OUTPUT, nopRaw, "PRINT text - reply text (\\n \\\\ \\# \\$ \\gX, colour \\i.. \\p..)");
 	cmdRegister("NOSEP", CMD_G_DRAW, 0, 0, nop, "NOSEP x y");
@@ -73,5 +78,17 @@ int main(void)
 	            "MANY dddddddddddddddddddddddddddddddddddddddddddddddddd - x\n"
 	            "MANY eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee - x");
 	run("MANY");
+
+	/* cmdParseColour: 0 = black; only the single digit */
+	const char *col[] = { "0", "00", "000", "000000", "0,0,0", "@0,0,0", "1", "0 ", "FF8000", "255,128,0" };
+	for (size_t i = 0; i < sizeof(col) / sizeof(col[0]); i++) {
+		uint8_t c[3] = { 9, 9, 9 };
+		bool    ok   = cmdParseColour(col[i], c);
+		printf("colour \"%s\": %s", col[i], ok ? "ok" : "ERR");
+		if (ok) {
+			printf(" %u,%u,%u", c[0], c[1], c[2]);
+		}
+		printf("\n");
+	}
 	return 0;
 }

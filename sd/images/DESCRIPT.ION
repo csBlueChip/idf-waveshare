@@ -1,3 +1,9 @@
 . PNG images for IMG (name.png: no spaces, not all digits) and text images for GFX SHOW (name.gfx: [txt|gfx|utf8|name] ... [/name] sections)
+hall.png demo game: the hall (320 x 172)
+library.png demo game: the library in the dark, the sphinx a shadow
+library_lit.png demo game: the library by candle light
+garden.png demo game: the garden
+candle.png demo game sprite (RGBA): the candle on the floor
+coin.png demo game sprite (RGBA): the coin on the floor
 demo.gfx sample: GFX SHOW demo lists its sections
 DESCRIPT.ION file descriptions for this folder

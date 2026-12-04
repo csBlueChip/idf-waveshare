@@ -73,6 +73,17 @@ void scriptClientGone(void);
 /* Engine mode: a typed line for the script's INPUT. false = not at INPUT. */
 bool scriptInputGive(const char *line);
 
+/* RAM scripts (game.h gameScript / gameScriptFile): name parsed from text
+ * (len bytes; NULL = forget name) / from the card file (game .s rules), and
+ * kept until scriptRamClear; also while a script runs. NULL or an error: bad
+ * name, not found, too big, too many, no memory, or the load error. */
+const char *scriptRamSet(const char *name, const char *text, size_t len);
+const char *scriptRamFile(const char *name, const char *file);
+
+/* Forget every RAM script (end of engine mode); one a running script still
+ * uses is freed when that run ends. */
+void scriptRamClear(void);
+
 /* The current run was started by the game engine. */
 bool scriptGameRun(void);
 

@@ -1,5 +1,5 @@
 . PC test of HELP in cmd.c (run by ../scrtest/run.sh)
-helptest.c the test: sample commands, HELP / HELP group / HELP command, usage errors
+helptest.c the test: sample commands, HELP / HELP group / HELP command, usage errors; colour words (cmdParseColour)
 helptest.out expected output (colours shown as <ily> <ilg> <ilc> <ilm> <ip>)
 stub PC stand-ins for esp_attr.h / esp_err.h
 DESCRIPT.ION file descriptions for this folder

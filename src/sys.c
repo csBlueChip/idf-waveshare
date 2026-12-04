@@ -9,6 +9,9 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <sys/time.h>
 #include "esp_system.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
@@ -34,11 +37,13 @@
 #include "ansi.h"
 #include "text.h"
 #include "script.h"
+#include "ui.h"
 
 #define SYS_WAIT_MAX	60000
 #define SYS_REBOOT_MS	300	/* let OK reach the client first */
 #define SYS_STAMP_TRIES	100	/* _1 .. _99 suffixes */
 #define SYS_CLOCK_SET	1577836800	/* 2020-01-01: below = never set (boots at 1970) */
+#define SYS_CLOCK_MAX	4102444800LL	/* 2100-01-01 */
 #define SYS_DATA_DIR	SD_MOUNT_POINT "/scripts/data"
 #define SYS_SDATA_DIR	SD_MOUNT_POINT "/sys/data"	/* data of /sys/ scripts */
 #define SYS_PFX		"/sys/"			/* console: FCAT /sys/name ... */
@@ -66,6 +71,8 @@ static const char *sysDataPath(const char *file, char *path, size_t n, bool *nvr
 static void        sysWaitDone(void *arg);
 static const char *sysText(const char *args, char *out, size_t n);
 static const char *sysCmdPrint(const char *args, cmdReply_t reply);
+static const char *sysCmdClock(const char *args, cmdReply_t reply);
+static void        sysTimeEvent(int adj);
 static const char *sysCmdDebug(const char *args, cmdReply_t reply);
 static const char *sysCmdPrintg(const char *args, cmdReply_t reply);
 static const char *sysCmdAppend(const char *args, cmdReply_t reply);
@@ -131,6 +138,12 @@ esp_err_t sysInit(void)
 		err = cmdRegister("REBOOT", CMD_G_SYSTEM, 0, 0, sysCmdReboot, "REBOOT - restart the device");
 	}
 	if (err == ESP_OK) {
+		err = cmdRegisterRaw("CLOCK", CMD_G_SYSTEM, sysCmdClock,
+		                     "CLOCK - ts:.. epoch:.. time:hh;mm;ss set:0|1 date:yyyy-mm-dd (date last)\n"
+		                     "CLOCK +format - the same, date in that strftime format (as date +...)\n"
+		                     "CLOCK n - set the clock: n = local time, seconds since 1970");
+	}
+	if (err == ESP_OK) {
 		err = cmdRegister("MEM", CMD_G_SYSTEM, 0, 0, sysCmdMem, "MEM - RAM use: internal, PSRAM, task stacks");
 	}
 	if (err == ESP_OK) {
@@ -140,6 +153,88 @@ esp_err_t sysInit(void)
 		                  "ANSI DEBUG ALL|UART|USB 0|1 - colour on that console port");
 	}
 	return err;
+}
+
+const char *sysClockSet(long long t)
+{
+	if (t < SYS_CLOCK_SET || t > SYS_CLOCK_MAX) {
+		return "bad time";
+	}
+	time_t         old = time(NULL);
+	long long      d   = t - (long long)old;
+	struct timeval tv  = { .tv_sec = (time_t)t, .tv_usec = 0 };
+	settimeofday(&tv, NULL);
+	int adj = old < SYS_CLOCK_SET ? INT_MIN : d > INT_MAX - 1 ? INT_MAX - 1 : d < INT_MIN + 1 ? INT_MIN + 1 : (int)d;
+	uiRunMain(sysTimeEvent, adj);			/* <<SYS TIME ...>> from the main task */
+	ESP_LOGI("sys", "clock set: %lld (adj %lld)", t, d);
+	return NULL;
+}
+
+/* <<SYS TIME yyyymmdd_hhmmss adj:+n|new>> (main task) */
+static void sysTimeEvent(int adj)
+{
+	char      stamp[20], text[64], a[16];
+	time_t    now = time(NULL);
+	struct tm tm;
+	gmtime_r(&now, &tm);				/* the clock holds local time */
+	strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &tm);
+	if (adj == INT_MIN) {
+		snprintf(a, sizeof(a), "new");
+	} else if (adj == 0) {
+		snprintf(a, sizeof(a), "0");
+	} else {
+		snprintf(a, sizeof(a), "%+d", adj);
+	}
+	snprintf(text, sizeof(text), "<<SYS TIME %s adj:%s>>\n", stamp, a);
+	uiSend(text);
+}
+
+/* CLOCK | CLOCK +format | CLOCK n */
+static const char *sysCmdClock(const char *args, cmdReply_t reply)
+{
+	while (*args == ' ' || *args == '\t') {
+		args++;
+	}
+	if (*args && *args != '+') {
+		char     *end;
+		long long t = strtoll(args, &end, 10);
+		while (*end == ' ' || *end == '\t') {
+			end++;
+		}
+		if (end == args || *end) {
+			return "usage: CLOCK [+format | n]";
+		}
+		return sysClockSet(t);
+	}
+	const char *fmt = *args == '+' ? args + 1 : "%F";
+	static char date[CMD_LINE_MAX + 1], out[CMD_LINE_MAX + 96];	/* SYSTEM: one at a time (main / script / engine) */
+	char        ts[24], hms[24];
+	long long   epoch;
+	time_t      now = time(NULL);
+	bool        set = now >= SYS_CLOCK_SET;
+	sysTimestamp(ts, sizeof(ts));
+	if (set) {
+		struct tm tm;
+		gmtime_r(&now, &tm);
+		epoch = (long long)now;
+		snprintf(hms, sizeof(hms), "%02d;%02d;%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
+		if (!*fmt || strftime(date, sizeof(date), fmt, &tm) == 0) {
+			date[0] = '\0';			/* empty, or too long */
+		}
+	} else {					/* not set: uptime (hours may pass 23), boot code */
+		uint32_t s = (uint32_t)(esp_timer_get_time() / 1000000);
+		epoch = s;
+		snprintf(hms, sizeof(hms), "%02" PRIu32 ";%02" PRIu32 ";%02" PRIu32, s / 3600, (s / 60) % 60, s % 60);
+		snprintf(date, sizeof(date), "b%04X", (unsigned)s_boot);
+	}
+	for (char *p = date; *p; p++) {
+		if (*p == ':' || *p == '\n' || *p == '\r') {
+			*p = *p == ':' ? ';' : ' ';
+		}
+	}
+	snprintf(out, sizeof(out), "ts:%s epoch:%lld time:%s set:%d date:%s\n", ts, epoch, hms, set, date);
+	reply(out);
+	return NULL;
 }
 
 void sysTimestamp(char *out, size_t n)
@@ -621,6 +716,16 @@ static void sysSize5(long sz, char out[8])
 	} else {
 		snprintf(out, 8, "%4.0f%c", v, mag[m]);
 	}
+}
+
+void sysListEntry(const char *attr, long size, const char *name, cmdReply_t reply)
+{
+	bool col = !scriptIsCaller();
+	char sz[8], out[160];
+	sysSize5(size, sz);
+	snprintf(out, sizeof(out), "%s%s %s%s %s%s%s\n", col ? "\x1b[95m" : "", attr, col ? "\x1b[94m" : "", sz,
+	         col ? "\x1b[92m" : "", name, col ? "\x1b[39m\x1b[49m" : "");
+	reply(out);
 }
 
 const char *sysListDir(const char *dir, const char *ext, const char *prefix, bool keepExt,

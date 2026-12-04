@@ -143,7 +143,7 @@ fi
 # demo game engine on a stub game API (tests/demotest); its card is a copy of sd/games
 q="$here/../demotest"
 d="$out-demo"
-rm -rf "$d" && mkdir -p "$d/demo_sd" && cp -r "$here/../../sd/games" "$d/demo_sd/"
+rm -rf "$d" && mkdir -p "$d/demo_sd" && cp -r "$here/../../sd/games" "$here/../../sd/images" "$d/demo_sd/"
 gcc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -g -O1 -I"$q/stub" -I"$src" "$q/demotest.c" "$src/engine/demo.c" "$src/gameq.c" "$src/gameout.c" "$src/ansi.c" -o "$d/demotest"
 (cd "$d" && ./demotest) > "$q/demotest.got" 2>&1 || true
 rm -rf "$d"

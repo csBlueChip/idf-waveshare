@@ -36,6 +36,8 @@
 #include "uimir.h"
 #include "game_sys.h"
 #include "timer_esp.h"
+#include "text.h"
+#include "sys.h"
 
 static const char *TAG = "ui";
 
@@ -89,6 +91,9 @@ static QueueHandle_t     s_rxQueue;
 static SemaphoreHandle_t s_switchLock;
 static SemaphoreHandle_t s_sendLock;	/* whole messages: replies vs button events */
 static volatile int      s_textWait;	/* uiSendText calls waiting for s_sendLock */
+static SemaphoreHandle_t s_hintLock;	/* s_hint */
+static char              s_hint[CMD_LINE_MAX + 1];	/* UI HINT text as given ("" = none) */
+static volatile bool     s_hintOn;	/* <<HINT ON>>: a non-web client wants <<HINT>> */
 static volatile int64_t  s_textLastMs;	/* when uiSendText last sent */
 static volatile uiIf_t   s_active = UI_NONE;
 static volatile uint32_t s_session;
@@ -154,6 +159,8 @@ static void        uiBootPoll(void *arg);
 static void        uiNextIf(void);
 static void        uiWifiLink(bool up);
 static const char *uiCmd(int argc, char *argv[], cmdReply_t reply);
+static const char *uiCmdRaw(const char *args, cmdReply_t reply);
+static void        uiHintSend(void);
 static const char *uiCmdEvents(int argc, char *argv[], cmdReply_t reply);
 static const char *uiPersist(uiIf_t ifc, cmdReply_t reply);
 static uiIf_t      uiIfNext(uiIf_t ifc);
@@ -175,7 +182,8 @@ esp_err_t uiInit(void)
 	s_rxQueue    = xQueueCreate(UI_QUEUE_DEPTH, sizeof(uiChunk_t));
 	s_switchLock = xSemaphoreCreateMutex();
 	s_sendLock   = xSemaphoreCreateMutex();
-	if (!s_rxQueue || !s_switchLock || !s_sendLock) {
+	s_hintLock   = xSemaphoreCreateMutex();
+	if (!s_rxQueue || !s_switchLock || !s_sendLock || !s_hintLock) {
 		return ESP_ERR_NO_MEM;
 	}
 
@@ -194,10 +202,12 @@ esp_err_t uiInit(void)
 	}
 	uiScrBoot();					/* black, backlight, boot square */
 
-	err = cmdRegister("UI", CMD_G_CONSOLE, 0, 2, uiCmd, "UI - show the interfaces\n"
-	                                                    "UI BLE|TELNET|WEB|UART|USB|MSC - switch\n"
-	                                                    "UI BLE|TELNET|WEB|UART|USB|MSC DEFAULT - switch, and make it the boot default\n"
-	                                                    "UI DEFAULT - the current interface becomes the boot default");
+	err = cmdRegisterRaw("UI", CMD_G_CONSOLE, uiCmdRaw, "UI - show the interfaces\n"
+	                                                  "UI BLE|TELNET|WEB|UART|USB|MSC - switch\n"
+	                                                  "UI BLE|TELNET|WEB|UART|USB|MSC DEFAULT - switch, and make it the boot default\n"
+	                                                  "UI DEFAULT - the current interface becomes the boot default\n"
+	                                                  "UI HINT - the command box hint, as set (\"\" = none)\n"
+	                                                  "UI HINT text - set it (PRINT rules, no colour; \"\" = none)");
 	if (err == ESP_OK) {
 		err = cmdRegister("EVENTS", CMD_G_CONSOLE, 0, 2, uiCmdEvents, "EVENTS - which events the client receives\n"
 		                                                              "EVENTS BTN|IMU|UI|SYS|SCRIPT|TIMER|ALL 0|1 - unmute / mute a source");
@@ -318,6 +328,21 @@ void uiReadLine(char *line, size_t max)
 				    uimirLine(line)) {
 					continue;			/* <<SCR ON|OFF>>: the LCD mirror, not a command */
 				}
+				long long t;
+				char      tail[4];
+				if (sscanf(line, "<<TIME %lld%3s", &t, tail) == 2 && !strcmp(tail, ">>")) {
+					if (sysClockSet(t)) {		/* the client's local time: no reply */
+						ESP_LOGW(TAG, "<<TIME %lld>>: bad time", t);
+					}
+					continue;
+				}
+				if (!strcmp(line, "<<HINT ON>>") || !strcmp(line, "<<HINT OFF>>")) {
+					s_hintOn = (line[8] == 'N');	/* opt in: <<HINT text>> from now on */
+					if (s_hintOn) {
+						uiHintSend();
+					}
+					continue;
+				}
 				return;
 			}
 		}
@@ -354,16 +379,26 @@ bool uiAnsi(uiIf_t ifc)
 	}
 }
 
+static void uiSendOut(const char *text, bool sys);
+
 void uiSendText(const char *text)
+{
+	uiSendOut(text, false);
+}
+
+/* sys: a system message (<<HINT>>): never muted, no copy for the engine. */
+static void uiSendOut(const char *text, bool sys)
 {
 	esp_err_t err;
 	size_t    len = strlen(text);
 	char     *plain = NULL;
 
-	if (uiEvMuted(text)) {
-		return;						/* EVENTS src 0 */
+	if (!sys) {
+		if (uiEvMuted(text)) {
+			return;					/* EVENTS src 0 */
+		}
+		gameStdioOut(text);				/* engine mode: a copy for its log */
 	}
-	gameStdioOut(text);					/* engine mode: a copy for its log */
 	char *gl = glyphApply(text, s_active);			/* glyph markers -> this UI's table */
 	if (gl) {
 		text = gl;
@@ -545,6 +580,12 @@ static void uiFeed(uiIf_t src, const uint8_t *data, size_t len)
 static void uiNewSession(void)
 {
 	uimirStop();					/* serial / BLE LCD mirror: opt in again */
+	s_hintOn = false;				/* <<HINT ON>> again */
+	if (!gameActive() && s_hintLock) {		/* engine mode: kept for a reconnect */
+		xSemaphoreTake(s_hintLock, portMAX_DELAY);
+		s_hint[0] = '\0';
+		xSemaphoreGive(s_hintLock);
+	}
 	timerSessionEnd();				/* the UI's timers go with the session */
 	s_session = s_session + 1;
 	glyphSessionEnd();				/* GFX MODE ends with the session */
@@ -742,6 +783,7 @@ static void uiEvent(uint8_t kind)
 			char m[64];
 			snprintf(m, sizeof(m), "<<UI CONNECT fw:%s>>\n", esp_app_get_description()->version);
 			uiSend(m);				/* to the engine */
+			uiHintSend();				/* the game's hint again */
 			break;
 		}
 		{
@@ -1119,7 +1161,108 @@ static void uiResetMsg(const char *a, const char *b)
 	uiScrResetMsg(a, b);
 }
 
+/* ================= Hint ================= */
+
+/* <<HINT text>> to the client: the web UI, or one that sent <<HINT ON>>. */
+static void uiHintSend(void)
+{
+	if (!s_client || !(s_active == UI_WEB || s_hintOn)) {
+		return;
+	}
+	static char src[CMD_LINE_MAX + 1], txt[CMD_LINE_MAX * 4], msg[CMD_LINE_MAX * 4 + 16];	/* s_hintLock */
+	xSemaphoreTake(s_hintLock, portMAX_DELAY);
+	snprintf(src, sizeof(src), "%s", s_hint);
+	if (textUnquote(src, txt, sizeof(txt)) || textUnescape(txt, txt, sizeof(txt))) {
+		snprintf(txt, sizeof(txt), "%s", src);		/* set by uiHintSet: checked there */
+	}
+	ansiStrip(txt);						/* no colour in a hint */
+	for (char *p = txt; *p; p++) {
+		if (*p == '\n' || *p == '\r' || *p == '\t') {
+			*p = ' ';
+		}
+	}
+	snprintf(msg, sizeof(msg), "<<HINT%s%s>>\n", txt[0] ? " " : "", txt);
+	uiSendOut(msg, true);
+	xSemaphoreGive(s_hintLock);
+}
+
+void uiHintGet(char *out, size_t n)
+{
+	xSemaphoreTake(s_hintLock, portMAX_DELAY);
+	snprintf(out, n, "%s", s_hint);
+	xSemaphoreGive(s_hintLock);
+}
+
+const char *uiHintSet(const char *text)
+{
+	static char chk[CMD_LINE_MAX * 4];		/* s_hintLock */
+	while (*text == ' ' || *text == '\t') {
+		text++;
+	}
+	size_t l = strlen(text);
+	while (l > 0 && (text[l - 1] == ' ' || text[l - 1] == '\t')) {
+		l--;
+	}
+	if (l > CMD_LINE_MAX) {
+		return "text too long";
+	}
+	xSemaphoreTake(s_hintLock, portMAX_DELAY);
+	char src[CMD_LINE_MAX + 1];
+	snprintf(src, sizeof(src), "%.*s", (int)l, text);
+	const char *err = textUnquote(src, chk, sizeof(chk));
+	if (!err) {
+		err = textUnescape(chk, chk, sizeof(chk));
+	}
+	if (!err && !strcmp(src, "\"\"")) {
+		src[0] = '\0';					/* "" = none */
+	}
+	bool same = !err && !strcmp(src, s_hint);
+	if (!err) {
+		snprintf(s_hint, sizeof(s_hint), "%s", src);
+	}
+	xSemaphoreGive(s_hintLock);
+	if (!err && !same) {
+		uiHintSend();
+	}
+	return err;
+}
+
 /* ================= Commands ================= */
+
+/* UI ... (raw: UI HINT keeps its text as typed) */
+static const char *uiCmdRaw(const char *args, cmdReply_t reply)
+{
+	while (*args == ' ' || *args == '\t') {
+		args++;
+	}
+	if (!strncasecmp(args, "HINT", 4) && (args[4] == '\0' || args[4] == ' ' || args[4] == '\t')) {
+		const char *t = args + 4;
+		while (*t == ' ' || *t == '\t') {
+			t++;
+		}
+		if (*t) {
+			return uiHintSet(t);
+		}
+		char h[CMD_LINE_MAX + 2];
+		uiHintGet(h, sizeof(h) - 1);
+		if (!h[0]) {
+			snprintf(h, sizeof(h), "\"\"");
+		}
+		strcat(h, "\n");
+		reply(h);
+		return NULL;
+	}
+	char  buf[CMD_LINE_MAX + 1], *argv[3], *sp;
+	int   argc = 0;
+	snprintf(buf, sizeof(buf), "%s", args);
+	for (char *p = strtok_r(buf, " \t", &sp); p; p = strtok_r(NULL, " \t", &sp)) {
+		if (argc == 2) {
+			return "usage: UI [BLE|TELNET|WEB|UART|USB|MSC] [DEFAULT] | UI DEFAULT | UI HINT [text]";
+		}
+		argv[argc++] = p;
+	}
+	return uiCmd(argc, argv, reply);
+}
 
 static const char *uiCmd(int argc, char *argv[], cmdReply_t reply)
 {

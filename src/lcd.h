@@ -16,7 +16,7 @@
  * panel, then swaps. By default lcdUpdate() runs after every command.
  *
  * Commands registered by lcdInit():
- *   CLS colour  clear to colour (r,g,b, RRGGBB or @h,s,l), show dimensions
+ *   CLS colour  clear to colour (0, r,g,b, RRGGBB or @h,s,l), show dimensions
  *   ROT [n]     rotation n mod 4 (0/2 portrait, 1/3 landscape) for new drawing;
  *               alone: rot:n;
  *               screen content is left as it is; replies W/H

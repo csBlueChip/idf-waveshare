@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static uint64_t s_ms = 1000;
 static char    *s_owned;
@@ -36,11 +37,18 @@ static const feed_t s_feed[] = {
 	{ GAME_M_INPUT, "inv", 0 },
 	{ GAME_M_TIMER, "", 1 },
 	{ GAME_M_INPUT, "n", 0 },
+	{ GAME_M_INPUT, "drop candle", 0 },	/* lit picture + candle sprite */
+	{ GAME_M_INPUT, "take candle", 0 },
 	{ GAME_M_INPUT, "talk", 0 },
 	{ GAME_M_COMMAND, "GET solved", 0 },
-	{ GAME_M_COMMAND, "SET solved 1", 0 },
 	{ GAME_M_COMMAND, "ADD gold 10", 0 },
+	{ GAME_M_EVENT, "SCRIPT riddle.ask END|1", 0 },	/* its result: solved */
+	{ GAME_M_COMMAND, "GET solved", 0 },
 	{ GAME_M_COMMAND, "FOO bar", 0 },
+	{ GAME_M_INPUT, "hello", 0 },		/* RAM script, chained on END */
+	{ GAME_M_EVENT, "SCRIPT hello.greet END", 0 },
+	{ GAME_M_EVENT, "SCRIPT hello.greet END", 0 },
+	{ GAME_M_EVENT, "SCRIPT hello.greet END", 0 },	/* the third: no more CALLs */
 	{ GAME_M_INPUT, "w", 0 },
 	{ GAME_M_INPUT, "s", 0 },
 	{ GAME_M_INPUT, "e", 0 },
@@ -149,11 +157,45 @@ void gameStop(gameStop_t reason)
 	gqPut(GAME_Q_RT, GAME_M_STOP, "", 0, 0, reason, NULL, &t);
 }
 
+/* RAM scripts: the parse itself is tested by tests/scrtest (-ram); here
+ * only what the demo asks for */
+const char *gameScript(const char *name, const char *p, size_t len)
+{
+	printf("[gameScript %s, %u bytes]\n", name, (unsigned)(len ? len : (p ? strlen(p) : 0)));
+	return NULL;
+}
+
+const char *gameScriptFile(const char *name, const char *file)
+{
+	char  path[96];
+	snprintf(path, sizeof(path), SD_MOUNT_POINT "/games/demo/scripts/%s.s", file);
+	FILE *f = fopen(path, "rb");
+	printf("[gameScriptFile %s <- %s.s%s]\n", name, file, f ? "" : ": not found");
+	if (!f) {
+		return "not found";
+	}
+	fclose(f);
+	return NULL;
+}
+
 const char *gameCmd(const char *line, void (*r)(const char *text))
 {
 	printf("[cmd %s%s]\n", line, r ? "" : " (replies to the client)");
-	if (strncmp(line, "IMG ", 4) == 0) {
-		return "file not found: /images/x.png";
+	if (!strcmp(line, "ROT") && r) {			/* portrait: the demo switches */
+		r("rot:0 W:172 H:320\n");
+		r("OK\n");
+	}
+	if (strncmp(line, "IMG ", 4) == 0) {		/* a card copy of sd/images */
+		static char err[80];
+		char        name[32] = "", path[96];
+		sscanf(line + 4, "%31s", name);
+		snprintf(path, sizeof(path), SD_MOUNT_POINT "/images/%s.png", name);
+		FILE *f = fopen(path, "rb");
+		if (!f) {
+			snprintf(err, sizeof(err), "file not found: /images/%s.png", name);
+			return err;
+		}
+		fclose(f);
 	}
 	return NULL;
 }
@@ -236,9 +278,15 @@ static void cat(const char *path)
 
 int main(void)
 {
-	const char *argv[] = { "demo", "tester" };
+	const char *argv[] = { "demo", "reset", "tester" };
+	mkdir(SD_MOUNT_POINT "/games/demo/tester", 0777);	/* an old game: reset deletes it */
+	FILE *old = fopen(SD_MOUNT_POINT "/games/demo/tester/slot.sav", "w");
+	if (old) {
+		fputs("room garden\ngold 99\n", old);
+		fclose(old);
+	}
 	gqInit();
-	gameMain(2, argv);
+	gameMain(3, argv);
 	printf("gameMain returned\n");
 	cat(SD_MOUNT_POINT "/games/demo/tester/slot.sav");
 	cat(SD_MOUNT_POINT "/games/demo/tester/log.txt");

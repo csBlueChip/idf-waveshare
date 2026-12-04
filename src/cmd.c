@@ -317,6 +317,10 @@ bool cmdParseColour(const char *str, uint8_t rgb[3])
 	if (!str) {
 		return false;
 	}
+	if (str[0] == '0' && str[1] == '\0') {			/* 0 = black */
+		rgb[0] = rgb[1] = rgb[2] = 0;
+		return true;
+	}
 	if (str[0] == '@') {					/* @h,s,l */
 		return cmdParseHsl(str + 1, rgb);
 	}

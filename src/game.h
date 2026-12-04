@@ -136,6 +136,30 @@ typedef enum { GAME_ESC_SINGLE, GAME_ESC_DOUBLE } gameEsc_t;
 
 void gameStdout(gameColour_t colour, gameGfx_t gfx, gameEsc_t esc);
 
+/* ---- 6. RAM scripts ---- */
+
+/* A script kept in RAM, parsed once: every CALL / RUN of name (by the engine,
+ * its scripts, or !! lines in dev mode) uses it without reading or parsing.
+ * It overrides a card script of that name. name: letters, digits, '_' (max
+ * 31). INSERTs are expanded from the game's search path and parsed with it;
+ * literal CALL targets are found at each run (RAM script, else from the card
+ * as usual). Max GAME_SCRIPTS_MAX entries, each at most 32 KB with INSERTs;
+ * all forgotten when engine mode ends. Also while a script runs: it is
+ * parsed in the engine task; a run using one that is replaced or forgotten
+ * keeps the old one until it ends. Returns NULL, or: "bad name",
+ * "not found", "too big", "too many", "no memory", "no engine", or the load
+ * error ("name:line: reason"). Engine task. */
+#define GAME_SCRIPTS_MAX	32
+
+/* a] text in RAM: p, len bytes (len 0 = strlen(p)); copied, so the engine may
+ *    free it. p NULL = forget name (either kind). Same name again = replace
+ *    (a failed load keeps the old one). */
+const char *gameScript(const char *name, const char *p, size_t len);
+
+/* b] script file found as a game's CALL finds it (SD:/games/<game>/scripts/
+ *    file.s, then SD:/scripts/file.s), read now and kept as name. */
+const char *gameScriptFile(const char *name, const char *file);
+
 /* ---- 5. engine -> system ---- */
 
 /* Run one command line as if typed. reply: each reply line ("OK" / "ERR ..."

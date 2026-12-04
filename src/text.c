@@ -483,7 +483,7 @@ static const char *textParseMode(const char *arg, uint8_t *mode, uint16_t *colou
 	} else if (textParseRgb((char **)&arg, colour)) {
 		*mode = TEXT_SET;
 	} else {
-		return "colour must be r,g,b, RRGGBB, @h,s,l, AUTO or NONE";
+		return "colour must be 0, r,g,b, RRGGBB, @h,s,l, AUTO or NONE";
 	}
 	return NULL;
 }

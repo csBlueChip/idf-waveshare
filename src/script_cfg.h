@@ -27,6 +27,7 @@
 /* Internal sizes */
 #define SCR_SRC_MAX		24		/* source files per run (main, INSERTs, CALLed) */
 #define SCR_MOD_MAX		8		/* script files with functions per run */
+#define SCRIPT_RAM_MAX		32		/* RAM scripts (gameScript / gameScriptFile) */
 #define SCR_BPT_MAX		16		/* breakpoints */
 #define SCR_ARENA		(24 * 1024)	/* scratch per statement (expression values) */
 #define SCR_EXPR_DEPTH		16		/* nested ( ) / function calls in one expression */

@@ -107,6 +107,12 @@ void uiSend(const char *text);
 /* Same, without passing <<...>> events to a running script (script output). */
 void uiSendText(const char *text);
 
+/* The command box hint (UI HINT): the text as given ("" = none) / set it
+ * (PRINT rules, colour removed; "" clears it) and send <<HINT text>> if it
+ * changed. NULL = OK, else an error. Any task. */
+void        uiHintGet(char *out, size_t n);
+const char *uiHintSet(const char *text);
+
 /* Show the Wait screen (no client: e.g. after the game gave up waiting). */
 void uiShowWait(void);
 

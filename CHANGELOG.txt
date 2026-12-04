@@ -1,6 +1,13 @@
 WAVEDEMO - CHANGELOG (newest first; one or two lines per version)
 =====================
 
+0.8.9   2026-12-04  Script end is always <<SCRIPT ... END[|value]>> (no EXIT event).
+0.8.8   2026-12-04  RAM scripts load while a script runs (own parse context, references); END|value / EXIT[|value]; EXIT [expr].
+0.8.7   2026-12-04  RAM scripts: gameScript / gameScriptFile parse once, every CALL links the parsed form; LIST ram, ram:name, load/run ms log.
+0.8.6   2026-12-03  Colour 0 = black (CLS 0, LED 0 ...); <<SCRIPT ... END|STOPPED|ERR>> sent once the script slot is free.
+0.8.5   2026-12-02  Demo game: room pictures + lit library, RGBA item sprites on the floor, ROT checked, GAME START demo [player] [reset].
+0.8.4   2026-12-01  CLOCK [+format | n] (ts epoch time set date); <<TIME n>> from any client; sysClockSet shared with POST /time.
+0.8.3   2026-12-01  UI HINT [text]: command box hint (<<HINT text>>; web always, others <<HINT ON|OFF>>), restored after scripts / games.
 0.8.2   2026-11-30  gameStdout: raw DEC line drawing (ESC(0 ... ESC(B) -> glyphs per gfx; kept as sent with ANSI.
 0.8.1   2026-11-30  gameStdout(colour, gfx, esc): how GAME_M_OUT copies are written (gameout.c); demo log options.
 0.8.0   2026-11-30  Game engine PoC: GAME START|STOP|words, engine mode (game.c, gameq.c), demo engine src/engine/demo.c.

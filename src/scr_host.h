@@ -13,6 +13,15 @@
  * (scrHostFree), NUL added; *len = file size. NULL + *err if it can't. */
 char *scrHostRead(const char *name, size_t *len, const char **err);
 
+/* A RAM script parsed with scrPrepare, if name is one for the current run,
+ * with a reference for that run (scrImageRef); NULL = load it from its file
+ * as usual. */
+typedef struct scrImage scrImage_t;
+scrImage_t *scrHostImage(const char *name);
+
+/* name's text (scrHostRead) comes from RAM: shown as ram:name in messages. */
+bool scrHostSrcRam(const char *name);
+
 void *scrHostAlloc(size_t n);			/* zeroed; PSRAM in the firmware */
 void *scrHostRealloc(void *p, size_t n);
 void  scrHostFree(void *p);

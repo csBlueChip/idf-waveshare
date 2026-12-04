@@ -29,6 +29,7 @@
 #include "lcd.h"
 #include "led.h"
 #include "ui.h"
+#include "sys.h"
 #include <limits.h>
 #include <time.h>
 #include "esp_heap_caps.h"
@@ -101,7 +102,6 @@ static esp_err_t webDrain(httpd_req_t *req, httpd_ws_frame_t *f);
 static void      webDropAll(void *arg);
 static void      webShutdown(void);
 static void      webCloseWork(void *arg);
-static void      webTimeEvent(int adj);
 static void      webMirror(bool on);
 static void      webMirNotify(void);
 static void      webMirTask(void *arg);
@@ -383,16 +383,10 @@ static esp_err_t webTime(httpd_req_t *req)
 		return httpd_resp_sendstr(req, "missing t");
 	}
 	long long t = strtoll(v, &end, 10);
-	if (*end || t < 1577836800LL || t > 4102444800LL) {	/* 2020 .. 2100 */
+	if (*end || end == v || sysClockSet(t)) {		/* 2020 .. 2100; <<SYS TIME>> from the main task */
 		httpd_resp_set_status(req, "400 Bad Request");
 		return httpd_resp_sendstr(req, "bad time");
 	}
-	time_t         old = time(NULL);
-	long long      d   = t - (long long)old;
-	struct timeval tv  = { .tv_sec = (time_t)t, .tv_usec = 0 };
-	settimeofday(&tv, NULL);
-	/* <<SYS TIME ...>> from the main task (uiSend here would wait on this task) */
-	uiRunMain(webTimeEvent, old < 1577836800 ? INT_MIN : d > INT_MAX - 1 ? INT_MAX - 1 : d < INT_MIN + 1 ? INT_MIN + 1 : (int)d);
 	WEB_DBG("clock set from the browser: %lld", t);
 	httpd_resp_set_hdr(req, "Cache-Control", "no-store");
 	return httpd_resp_sendstr(req, "OK");
@@ -572,25 +566,6 @@ static void webSendWork(void *arg)
 
 /* Main task: <<SYS TIME yyyymmdd_hhmmss adj:+n|-n|0|new>> after the browser
  * set the clock (adj = seconds it moved, INT_MIN = it was not set). */
-static void webTimeEvent(int adj)
-{
-	char      stamp[20], text[64], a[16];
-	time_t    now = time(NULL);
-	struct tm tm;
-	localtime_r(&now, &tm);
-	strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &tm);
-	if (adj == INT_MIN) {
-		snprintf(a, sizeof(a), "new");
-	} else {
-		snprintf(a, sizeof(a), "%+d", adj);
-	}
-	if (adj == 0) {
-		snprintf(a, sizeof(a), "0");
-	}
-	snprintf(text, sizeof(text), "<<SYS TIME %s adj:%s>>\n", stamp, a);
-	uiSend(text);
-}
-
 /* ================= LCD mirror ================= */
 
 /* The page's mirror box is open (on) or closed / rolled up / gone (off). */

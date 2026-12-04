@@ -7,7 +7,8 @@
 #include <strings.h>
 #include "scr_int.h"
 
-scrCtx_t *scrCtxP;
+scrCtx_t                *scrCtxP;
+_Thread_local scrCtx_t  *scrCtxOwn;
 scrBpt_t scrBpts[SCR_BPT_MAX];
 int      scrNBpts;
 
@@ -1715,7 +1716,13 @@ static void execStmt(scrFrame_t *f, scrStmt_t *s)
 		break;
 	}
 
-	case K_EXIT:
+	case K_EXIT:					/* EXIT [value]: in main (or a CALL run's
+						 * function) END, deeper EXIT */
+		if (*s->arg) {
+			scrSetVar(&scr.endVal, scrEvalAll(s->arg));
+			scr.endHas = true;
+		}
+		scr.endExit = scr.depth > 1;
 		scr.exitReq = true;
 		f->pc++;
 		break;
@@ -1726,7 +1733,11 @@ static void execStmt(scrFrame_t *f, scrStmt_t *s)
 
 	case K_RETURN: {
 		scrVal_t v = *s->arg ? scrEvalAll(s->arg) : scrText("", 0);
-		if (!doReturn(v)) {
+		if (!doReturn(v)) {			/* main / the CALL run's function: END [value] */
+			if (*s->arg) {
+				scrSetVar(&scr.endVal, v);
+				scr.endHas = true;
+			}
 			scr.exitReq = true;
 		}
 		break;
@@ -2063,7 +2074,7 @@ static void report(int src, int line, const char *reason)
 {
 	char msg[300];
 	if (src >= 0) {
-		snprintf(msg, sizeof(msg), "<<SCRIPT %s ERR %s:%d: %s>>\n", scr.dname, scrSrcName(src), line, reason);
+		snprintf(msg, sizeof(msg), "<<SCRIPT %s ERR %s:%d: %s>>\n", scr.dname, scrSrcLabel(src), line, reason);
 	} else {
 		snprintf(msg, sizeof(msg), "<<SCRIPT %s ERR %s>>\n", scr.dname, reason);
 	}
@@ -2145,7 +2156,7 @@ static int runOne(void)
 		}
 		if (shouldPause(s)) {
 			char msg[120];
-			snprintf(msg, sizeof(msg), "<<SCRIPT %s PAUSED %s:%d>>\n", scr.dname, scrSrcName(s->src), s->line);
+			snprintf(msg, sizeof(msg), "<<SCRIPT %s PAUSED %s:%d>>\n", scr.dname, scrSrcLabel(s->src), s->line);
 			scrHostNotify(msg);
 			scr.pauseNext = false;
 			int go = scrHostPause();
@@ -2159,7 +2170,7 @@ static int runOne(void)
 		if (scr.trace) {
 			char            msg[SCR_LINE_MAX + 40];
 			const scrSrc_t *sf = &scr.src[s->src];
-			snprintf(msg, sizeof(msg), "%s:%d %s", sf->name, s->line,
+			snprintf(msg, sizeof(msg), "%s:%d %s", scrSrcLabel(s->src), s->line,
 			         s->line <= sf->nLines ? sf->lines[s->line - 1] : s->text);
 			scrHostDebug(msg);
 		}
@@ -2228,6 +2239,7 @@ static void cleanup(void)
 	scr.nGlobals = 0;
 	scrFreeVar(&scr.ret);
 	scrFreeVar(&scr.event);
+	scrFreeVar(&scr.endVal);
 	scrHostFree(scr.files);
 	scr.files  = NULL;
 	scr.nFiles = 0;
@@ -2253,6 +2265,8 @@ static void resetRun(const char *name)
 	scr.err[0] = '\0';
 	memset(&scr.ret, 0, sizeof(scr.ret));
 	memset(&scr.event, 0, sizeof(scr.event));
+	memset(&scr.endVal, 0, sizeof(scr.endVal));
+	scr.endExit = scr.endHas = false;
 	scr.prng = false;
 	scr.stepMode = SCR_GO_CONT;
 	scr.pauseNext = scr.resumed = scr.exitReq = false;
@@ -2270,9 +2284,45 @@ static void resetRun(const char *name)
 	snprintf(scr.name, sizeof(scr.name), "%s", name);
 }
 
+#define SCR_ENDVAL_MAX	200		/* END|value: at most this many characters */
+
+/* <<SCRIPT name END|EXIT[|value]>>: the value as text, a new line as \n, cut
+ * at SCR_ENDVAL_MAX with "...". */
+static void endMsg(char *msg, size_t n)
+{
+	/* always END (0.8.9): EXIT below main is still noted (scr.endExit), not sent */
+	int l = snprintf(msg, n, "<<SCRIPT %s %s", scr.dname, scr.endExit ? /*"EXIT"*/ "END" : "END");
+	if (scr.endHas) {
+		char        num[40];
+		const char *v  = scr.endVal.s ? scr.endVal.s : "";
+		int         vl = scr.endVal.len;
+		if (scr.endVal.num) {
+			scrFmtNumBuf(scr.endVal.n, num, sizeof(num));
+			v  = num;
+			vl = (int)strlen(num);
+		}
+		msg[l++] = '|';
+		int k = 0;
+		for (int i = 0; i < vl && l < (int)n - 8; i++) {
+			if (k >= SCR_ENDVAL_MAX) {
+				l += snprintf(msg + l, n - l, "...");
+				break;
+			}
+			if (v[i] == '\n' || v[i] == '\r') {
+				msg[l++] = '\\';
+				msg[l++] = v[i] == '\n' ? 'n' : 'r';
+			} else {
+				msg[l++] = v[i];
+			}
+			k++;
+		}
+	}
+	snprintf(msg + l, n - l, ">>\n");
+}
+
 scrResult_t scrRun(const char *name, const char *args, const char *fn, bool load)
 {
-	char msg[SCR_RUNNAME_MAX + 32];
+	char msg[SCR_RUNNAME_MAX + SCR_ENDVAL_MAX * 2 + 48];
 	if (!scrEnsureCtx()) {
 		return SCR_RES_ERROR;
 	}
@@ -2286,12 +2336,22 @@ scrResult_t scrRun(const char *name, const char *args, const char *fn, bool load
 	scr.t0     = scrHostMs();
 	scr.aUsed  = 0;
 
+	volatile int64_t tStart = scrHostMs();
+	volatile bool    loaded = false;
+	scr.tLoad = scr.tRun = 0;
 	if (setjmp(scr.jb)) {
+		if (loaded) {
+			scr.tRun = scrHostMs() - tStart - scr.tLoad;
+		} else {
+			scr.tLoad = scrHostMs() - tStart;
+		}
 		report(scr.locSrc, scr.locLine, scr.msg);
 		cleanup();
 		return SCR_RES_ERROR;
 	}
 	scrMod_t *m = scrLoadModule(name);
+	scr.tLoad = scrHostMs() - tStart;			/* read + parse, or link (RAM script) */
+	loaded    = true;
 	scr.files = scrHostAlloc(scr.filesMax * sizeof(scr.files[0]));	/* .FILES n or run.files */
 	if (!scr.files) {
 		scrFail("out of memory");
@@ -2309,9 +2369,11 @@ scrResult_t scrRun(const char *name, const char *args, const char *fn, bool load
 	}
 	scr.pauseNext = load;
 
-	scrResult_t r = runLoop();
+	int64_t     tRun = scrHostMs();
+	scrResult_t r    = runLoop();
+	scr.tRun         = scrHostMs() - tRun;
 	if (r == SCR_RES_END) {
-		snprintf(msg, sizeof(msg), "<<SCRIPT %s END>>\n", scr.dname);
+		endMsg(msg, sizeof(msg));
 		scrHostNotify(msg);
 	} else if (r == SCR_RES_STOPPED) {
 		snprintf(msg, sizeof(msg), "<<SCRIPT %s STOPPED>>\n", scr.dname);
@@ -2418,7 +2480,8 @@ const char *scrCmdStack(scrReply_t reply)
 			pc = f->mod->n - 1;
 		}
 		scrStmt_t *s = &f->mod->st[pc];
-		n += snprintf(line + n, sizeof(line) - n, "%s%s.s:%d", i ? " > " : "", scrSrcName(s->src), s->line);
+		n += snprintf(line + n, sizeof(line) - n, "%s%s%s:%d", i ? " > " : "", scrSrcLabel(s->src),
+		              scr.src[s->src].label[0] ? "" : ".s", s->line);
 		if (f->fn >= 0 && n < (int)sizeof(line)) {
 			n += snprintf(line + n, sizeof(line) - n, " (%s)", f->mod->fns[f->fn].name);
 		}

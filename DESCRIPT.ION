@@ -11,6 +11,7 @@ SCRIPTING_REF.txt script language quick reference
 NOTES.txt working notes: rules, build setup, hardware facts, decisions, progress
 TODO.txt todo list
 GAME_API.txt game engine API: the boundary between the firmware and a game
+ENGINE_HANDOFF.txt brief for a Claude session writing a game engine (what to read, how an engine fits, pitfalls)
 CHANGELOG.txt what changed in each version (one or two lines each)
 DESCRIPT.ION file descriptions for this folder
 src firmware sources (ESP-IDF component)

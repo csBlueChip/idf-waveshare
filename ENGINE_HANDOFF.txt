@@ -1,0 +1,107 @@
+WAVEDEMO - GAME ENGINE HAND-OFF (for a Claude session writing an engine)
+========================================================================
+Firmware 0.8.9, ESP-IDF v6.1, ESP32-S3 (Waveshare ESP32-S3-LCD-1.47B).
+
+1. The job
+----------
+Write a game engine (a text adventure) in C that runs on this firmware.
+The firmware is the "system": UIs (BLE, telnet, web, UART, USB), commands,
+the script interpreter, screen, buttons, LED, SD card. The engine is a
+client of the system and talks to it ONLY through the game API.
+
+  - The API is game.h (the authority) and GAME_API.txt (the explanation).
+    Do not change game.h or any system file; if the API lacks something,
+    write down what and why and give it to the user - the firmware session
+    adds it.
+  - The engine's own design (parser, world data, saves, logging, the order
+    it handles things in) is the user's business and yours: the system
+    does not care.
+  - The user approves scope before any code: propose, wait for "go".
+    Short answers; unknowns start "I don't know, the following is a
+    guess...". Tabs for indentation. All device I/O is ASCII; box art via
+    PRINTG code characters (gprintg).
+
+2. Read first (all in engineHandoff.zip)
+----------------------------------------
+  src/game.h            the API (GAME_API_VERSION 1)
+  GAME_API.txt          what every call does, life cycle, queues, scripts,
+                        RAM scripts, dev mode, locks
+  src/engine/demo.c     a complete engine using every part of the API
+  sd/games/demo/        its data: world.txt, scripts/riddle.s
+  SCRIPTING.txt         the script language (puzzle scripts), and
+  SCRIPTING_REF.txt     its quick reference
+  README.txt            every system command (section 2), the SD card
+                        layout (section 4), events
+  src/sd.h              only if the engine reads / writes the card itself
+
+3. How an engine fits in
+------------------------
+  - One engine per firmware image: it provides
+        #define GAME_API_VERSION_MIN 1
+        #include "game.h"
+        void gameMain(int argc, const char *argv[]);
+    in src/engine/<name>.c, listed in src/CMakeLists.txt in place of
+    "engine/demo.c" (the user does the swap; two gameMain = link error).
+  - GAME START <game> [args] runs gameMain in its own task (16 KB stack,
+    priority 3); argv[0] = <game>, its data in SD:/games/<game>/.
+    Returning from gameMain ends engine mode.
+  - The engine is a message pump: gameGet(mask, &m, -1) sleeps until a
+    message arrives (battery), then a switch on m.type:
+      STOP      leave now (save, return) - 5 s grace, then the task is killed
+      INPUT     a line the player typed (one turn)
+      EVENT     "BTN 1 SHORT", "SCRIPT x.fn END|value", "UI DISCONNECT", ...
+      TIMER     an engine timer (TIMER n ms [rpt] via gameCmd)
+      COMMAND   GAME <words> from a script: answer with m.reply(...)
+      OVERFLOW  a queue filled: a bug - report it
+      OUT / IN  copies of the client's I/O (GAME_Q_STDIO, off by default)
+  - m.text is valid only until the next gameGet: strdup what you keep.
+  - Everything done to the device is an ordinary command through
+    gameCmd(line, collector): IMG, CLS, ROT, LED, BTN, TIMER, UI HINT,
+    CLOCK, CALL / RUN ... NULL collector = replies go to the player (the
+    final OK hidden). It returns NULL or the error text - check it (the
+    demo's ROT check shows how). UI / FILES / REBOOT from the engine stop
+    the game first.
+  - Output: gprintRaw (as is), gprint (PRINT escapes, colour \i \p),
+    gprintg (PRINTG: 7 8 9 4 5 6 1 2 3 - | # < > ^ v are box glyphs).
+    Keep lines within ~40 columns; the game plays the same on every UI.
+
+4. Scripts (puzzles)
+--------------------
+  - gameCmd("CALL file.fn args", NULL) starts one; it runs in the script
+    task and owns the player's input until it ends; its END / STOPPED /
+    ERR arrives as an EVENT once the script slot is free - the
+    next CALL can be made right there. One script at a time ("ERR script
+    running").
+  - A script's result: RETURN value / EXIT value arrives as
+    "SCRIPT x.fn END|value" (EXIT anywhere too); "END" alone = no
+    value. The demo's riddle.ask returns 1 / 0.
+  - Scripts and the engine talk with GAME <words> (COMMAND messages).
+  - Game scripts live in SD:/games/<game>/scripts/ (searched before
+    /scripts/).
+  - RAM scripts (0.8.7): gameScript(name, text, len) / gameScriptFile(name,
+    file) parse a script once (INSERTs included) and keep it; every later
+    CALL skips the card read and the parse. Loading works while a script
+    runs (preload the next room mid-puzzle); a run keeps a RAM script that
+    is replaced or forgotten under it. Literal CALL targets are found when
+    a run loads. Names share one 31-character space: prefix them
+    (mino_gate). The console logs "load n ms, run n ms" per run.
+
+5. Testing
+----------
+  - PC: copy tests/demotest/ (a stub of the API around the real queues,
+    feeding lines and events, printing gameCmd calls and output) - the
+    demo's own PC test; tests/scrtest/run.sh runs every PC test.
+  - Board: the user flashes and plays; dev mode (!!DEVMODE password, then
+    !!command, e.g. !!LIST, !!TIMER, !!STOP NOW) lets the developer run
+    system commands while a game runs.
+
+6. Things that bite
+-------------------
+  - Blocking in a message handler stalls the game: no long waits there.
+  - m.reply must be called before the next gameGet (else the script gets
+    ERR no reply).
+  - gameCmd and the g* functions are for the engine task only.
+  - A queue overflow is a bug in the engine's pacing, not a normal event.
+  - Screen pictures are 320 x 172 landscape (the demo switches ROT only if
+    needed, and restores it); IMG blends PNG transparency (sprites).
+  - Colour 0 is black (CLS 0, LED 0).

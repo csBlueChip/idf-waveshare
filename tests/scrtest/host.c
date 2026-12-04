@@ -31,6 +31,9 @@
  *   FSTAT f / FDELETE f / FCAT f   on the data files, names as FAPP (scripts:
  *                      no folder; no extension: ERR, as the device)
  *   XRO f              make f.txt read-only
+ *   XRAM name          parse name.s into RAM now, while this script runs (as
+ *                      the engine's gameScript in its own task)
+ *   XUNRAM name        forget RAM script name now
  * Time is virtual (not with -i): WAIT / time-outs advance it; timers tick on it.
  * On a pause it prints STACK and VARS, then takes the next XGO (default CONT).
  */
@@ -200,7 +203,88 @@ const char *scrHostFileWrite(const char *fname, long off, const char *data, int 
 	return NULL;
 }
 
+/* RAM scripts (-ram name): parsed once with scrPrepare, text kept */
+#define RAM_MAX	8
+static struct {
+	char        name[40];
+	char       *text;
+	size_t      len;
+	scrImage_t *img;
+} s_ram[RAM_MAX];
+static int s_nRam;
+
+static int ramFind(const char *name)
+{
+	for (int i = 0; i < s_nRam; i++) {
+		if (!strcasecmp(s_ram[i].name, name)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+scrImage_t *scrHostImage(const char *name)
+{
+	int i = ramFind(name);
+	return i >= 0 ? scrImageRef(s_ram[i].img) : NULL;	/* the run's reference */
+}
+
+bool scrHostSrcRam(const char *name)
+{
+	return ramFind(name) >= 0;
+}
+
+static char *fileRead(const char *name, size_t *len, const char **err);
+
 char *scrHostRead(const char *name, size_t *len, const char **err)
+{
+	int r = ramFind(name);
+	if (r >= 0) {					/* RAM script: its kept text */
+		char *b = calloc(1, s_ram[r].len + 1);
+		memcpy(b, s_ram[r].text, s_ram[r].len);
+		*len = s_ram[r].len;
+		return b;
+	}
+	return fileRead(name, len, err);
+}
+
+/* -ram name: the file's text parsed into RAM (replaces an earlier one). */
+static void ramAdd(const char *name)
+{
+	size_t      len;
+	const char *err = "file not found";
+	char       *t   = fileRead(name, &len, &err);
+	if (!t) {
+		printf("[ram %s: %s]\n", name, err);
+		return;
+	}
+	scrImage_t *img;
+	const char *e = scrPrepare(name, t, len, &img);
+	if (e) {
+		printf("[ram %s: %s]\n", name, e);
+		free(t);
+		return;
+	}
+	int i = ramFind(name);
+	if (i < 0 && s_nRam < RAM_MAX) {
+		i = s_nRam++;
+	}
+	if (i < 0) {
+		printf("[ram %s: too many]\n", name);
+		scrImageFree(img);
+		free(t);
+		return;
+	}
+	scrImageFree(s_ram[i].img);
+	free(s_ram[i].text);
+	snprintf(s_ram[i].name, sizeof(s_ram[i].name), "%s", name);
+	s_ram[i].text = t;
+	s_ram[i].len  = len;
+	s_ram[i].img  = img;
+	printf("[ram %s: parsed, %d parse(s) so far]\n", name, scrParses());
+}
+
+static char *fileRead(const char *name, size_t *len, const char **err)
 {
 	char path[512];
 	if (s_card) {				/* as on the card: /sys/x -> SD/sys/x.s, x -> SD/scripts/x.s */
@@ -300,6 +384,9 @@ static void (*s_timerCb)(void *ctx, const char *text);
 static void *s_timerCtx;
 static void timerReply(const char *text)	{ s_timerCb(s_timerCtx, text); }
 
+static void ramAdd(const char *name);
+static int  ramFind(const char *name);
+
 void scrHostCmd(const char *line, void (*cb)(void *ctx, const char *text), void *ctx)
 {
 	char buf[600];
@@ -350,7 +437,17 @@ void scrHostCmd(const char *line, void (*cb)(void *ctx, const char *text), void 
 		cb(ctx, "OK\n");
 		return;
 	}
-	if (strncasecmp(line, "EVT ", 4) == 0) {
+	if (strncasecmp(line, "XRAM ", 5) == 0) {
+		ramAdd(line + 5);
+	} else if (strncasecmp(line, "XUNRAM ", 7) == 0) {
+		int i = ramFind(line + 7);
+		if (i >= 0) {
+			scrImageFree(s_ram[i].img);		/* a run using it keeps it */
+			free(s_ram[i].text);
+			s_ram[i] = s_ram[--s_nRam];
+			printf("[ram %s: forgotten]\n", line + 7);
+		}
+	} else if (strncasecmp(line, "EVT ", 4) == 0) {
 		post(line + 4);
 	} else if (strncasecmp(line, "XINPUT ", 7) == 0) {
 		snprintf(s_in[s_nin++], sizeof(s_in[0]), "%s", line + 7);
@@ -839,6 +936,9 @@ int main(int argc, char **argv)
 	}
 	char        args[256] = "";
 	bool        load = false;
+	int         times = 1;
+	const char *list[4];
+	int         nList = 0;
 	const char *dump[8];
 	int         nDump = 0;
 	for (int i = 3; i < argc; i++) {
@@ -846,6 +946,15 @@ int main(int argc, char **argv)
 			/* done above */
 		} else if (!strcmp(argv[i], "-load")) {
 			load = true;
+		} else if (!strcmp(argv[i], "-ram") && i + 1 < argc) {
+			ramAdd(argv[++i]);
+		} else if (!strcmp(argv[i], "-times") && i + 1 < argc) {
+			times = atoi(argv[++i]);
+		} else if (!strcmp(argv[i], "-list") && i + 1 < argc) {
+			i++;
+			if (nList < 4) {
+				list[nList++] = argv[i];
+			}
 		} else if (!strcmp(argv[i], "-bpt") && i + 1 < argc) {
 			char *a[1] = { argv[++i] };
 			const char *e = scrCmdBpt(1, a, out);
@@ -893,9 +1002,24 @@ int main(int argc, char **argv)
 			fn = argv[i + 1];
 		}
 	}
-	scrResult_t r = scrRun(argv[2], args, fn, load);
 	static const char *rn[] = { "END", "STOPPED", "ERROR", "NOFN" };
-	printf("[result %s]\n", rn[r]);
+	for (int k = 1; k <= times; k++) {
+		int         p0 = scrParses();
+		scrResult_t r  = scrRun(argv[2], args, fn, load);
+		if (times > 1 || s_nRam) {
+			printf("[result %s, run %d: %d file(s) parsed]\n", rn[r], k, scrParses() - p0);
+		} else {
+			printf("[result %s]\n", rn[r]);
+		}
+	}
+	for (int i = 0; i < nList; i++) {
+		char *a[1] = { (char *)list[i] };
+		printf("[LIST %s]\n", list[i]);
+		const char *e = scrCmdList(1, a, out);
+		if (e) {
+			printf("ERR %s\n", e);
+		}
+	}
 	for (int i = 0; i < nDump; i++) {
 		if (s_card) {
 			char path[600];

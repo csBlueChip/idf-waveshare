@@ -209,7 +209,7 @@ esp_err_t lcdInit(void)
 	ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "display on");
 	ESP_RETURN_ON_ERROR(lcdBacklight(nvGetInt("scr.bl")), TAG, "backlight");
 
-	ESP_RETURN_ON_ERROR(cmdRegister("CLS", CMD_G_SCREEN, 1, 1, lcdCmdCls, "CLS colour - clear screen (r,g,b or RRGGBB)"), TAG, "cmd");
+	ESP_RETURN_ON_ERROR(cmdRegister("CLS", CMD_G_SCREEN, 1, 1, lcdCmdCls, "CLS colour - clear screen (0, r,g,b, RRGGBB or @h,s,l)"), TAG, "cmd");
 	ESP_RETURN_ON_ERROR(cmdRegister("ROT", CMD_G_SCREEN, 0, 1, lcdCmdRot, "ROT - current rotation and size (rot:n W:w H:h)\n"
 	                                                                      "ROT n - drawing rotation (n mod 4)"), TAG, "cmd");
 	ESP_RETURN_ON_ERROR(cmdRegister("BL", CMD_G_SCREEN, 1, 1, lcdCmdBl, "BL n - backlight 0..scr.bl.steps (0 = off)"), TAG, "cmd");

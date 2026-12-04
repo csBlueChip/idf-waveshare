@@ -53,6 +53,33 @@ const char *scrSrcName(int src)
 	return (src >= 0 && src < scr.nSrc) ? scr.src[src].name : "?";
 }
 
+const char *scrSrcLabel(int src)
+{
+	if (src >= 0 && src < scr.nSrc && scr.src[src].label[0]) {
+		return scr.src[src].label;
+	}
+	return scrSrcName(src);
+}
+
+/* RAM scripts (scr.h): one module parsed once, its sources, .CONST, .STACK /
+ * .FILES - linked into a run instead of loaded. */
+struct scrImage {
+	scrMod_t *mod;
+	scrSrc_t  src[SCR_SRC_MAX];
+	int       nSrc;
+	int       base;			/* index of src[0] in the run that last linked it */
+	char      cname[SCR_CONSTS][SCR_NAME_MAX + 1];
+	char     *cval[SCR_CONSTS];
+	bool      ctext[SCR_CONSTS];
+	int       nConst;
+	int       stackMax, filesMax;	/* 0 = not set by the script */
+	int       refs;			/* holder + runs that linked it */
+};
+
+static scrCtx_t *s_parseCtx;		/* scrPrepare's own context (callers serialised by the host) */
+
+static int s_parses;
+
 bool scrIsReserved(const char *w, int len)
 {
 	for (int i = 0; s_reserved[i]; i++) {
@@ -96,13 +123,9 @@ static void loadFile(scrMod_t *m, const char *name, int depth, const char **chai
 #define HD_WORD_MAX	31
 
 /* Heredoc opener seen on the current line (PRINT|PRINTG|DEBUG <<[-]["]WORD["]):
- * its statement is m->st[idx]; loadFile joins the body lines to it. */
-static struct {
-	scrMod_t *m;
-	int       idx;
-	bool      dash;
-	char      word[HD_WORD_MAX + 1];
-} s_hd;
+ * its statement is m->st[idx]; loadFile joins the body lines to it. In the
+ * context (scr.hd), as a RAM script may be parsed while a script runs. */
+#define s_hd	scr.hd
 
 /* t (trimmed statement) is a heredoc opener: WORD -> word, <<- -> *dash. */
 static bool hdOpener(const char *t, char *word, bool *dash)
@@ -252,8 +275,20 @@ static void loadFile(scrMod_t *m, const char *name, int depth, const char **chai
 		loadFail(ps, pl, "too many files%s", NULL);
 	}
 	size_t      len;
-	const char *err = "file not found";
-	char       *text = scrHostRead(name, &len, &err);
+	const char *err  = "file not found";
+	bool        pre  = depth == 0 && scr.pre.name && strcasecmp(name, scr.pre.name) == 0;
+	char       *text = NULL;
+	if (pre) {					/* scrPrepare: given, not read */
+		len  = scr.pre.len;
+		text = scrHostAlloc(len + 1);
+		if (text) {
+			memcpy(text, scr.pre.text, len);
+		} else {
+			err = "out of memory";
+		}
+	} else {
+		text = scrHostRead(name, &len, &err);
+	}
 	if (!text) {
 		scr.locSrc  = ps;
 		scr.locLine = pl;
@@ -264,6 +299,9 @@ static void loadFile(scrMod_t *m, const char *name, int depth, const char **chai
 	scrSrc_t *sf = &scr.src[si];
 	memset(sf, 0, sizeof(*sf));
 	snprintf(sf->name, sizeof(sf->name), "%s", name);
+	if (pre || scrHostSrcRam(name)) {
+		snprintf(sf->label, sizeof(sf->label), "ram:%s", name);
+	}
 	sf->text = text;
 	if (scr.loaded > SCR_FILE_MAX) {
 		loadFail(si, 0, "file too big (max 32 KB with INSERTs)%s", NULL);
@@ -943,8 +981,10 @@ scrMod_t *scrFindModule(const char *name)
 	return NULL;
 }
 
-scrMod_t *scrLoadModule(const char *name)
+/* Read and parse name (its INSERTs too); literal CALL targets not loaded. */
+static scrMod_t *parseModule(const char *name)
 {
+	s_parses++;
 	if (scr.nMod >= SCR_MOD_MAX) {
 		scrFail("too many script files (max %d)", SCR_MOD_MAX);
 	}
@@ -969,8 +1009,199 @@ scrMod_t *scrLoadModule(const char *name)
 			loadFail(fs->src, fs->line, "function %s has the name of a .CONST", scr.cname[i]);
 		}
 	}
+	return m;
+}
+
+/* A RAM script into this run: its sources, .CONST, .STACK / .FILES, module;
+ * then its literal CALL targets, as a load would. */
+static scrMod_t *linkImage(scrImage_t *img)
+{
+	if (scr.nMod >= SCR_MOD_MAX) {
+		scrImageFree(img);				/* the run's reference */
+		scrFail("too many script files (max %d)", SCR_MOD_MAX);
+	}
+	scrMod_t *m = img->mod;
+	scr.mod[scr.nMod++] = m;				/* from here scrUnloadAll drops the reference */
+	if (scr.nSrc + img->nSrc > SCR_SRC_MAX) {
+		loadFail(scr.locSrc, scr.locLine, "too many files%s", NULL);
+	}
+	int base = scr.nSrc;
+	for (int i = 0; i < img->nSrc; i++) {
+		scr.src[base + i] = img->src[i];		/* shared: text and lines stay the image's */
+	}
+	scr.nSrc += img->nSrc;
+	if (base != img->base) {				/* statement -> source index for this run */
+		int d = base - img->base;
+		for (int j = 0; j < img->mod->n; j++) {
+			img->mod->st[j].src = (uint8_t)(img->mod->st[j].src + d);
+		}
+		img->base = base;
+	}
+	for (int i = 0; i < img->nConst; i++) {
+		for (int k = 0; k < scr.nConst; k++) {
+			if (strcasecmp(scr.cname[k], img->cname[i]) == 0) {
+				loadFail(base, 0, ".CONST %s defined twice", img->cname[i]);
+			}
+		}
+		if (scr.nConst >= SCR_CONSTS) {
+			loadFail(base, 0, "too many .CONST (max 32)%s", NULL);
+		}
+		size_t l = strlen(img->cval[i]);
+		char  *v = scrHostAlloc(l + 1);
+		if (!v) {
+			loadFail(base, 0, "out of memory%s", NULL);
+		}
+		memcpy(v, img->cval[i], l + 1);
+		snprintf(scr.cname[scr.nConst], sizeof(scr.cname[0]), "%s", img->cname[i]);
+		scr.ctext[scr.nConst]  = img->ctext[i];
+		scr.cval[scr.nConst++] = v;
+	}
+	if (img->stackMax) {
+		scr.stackMax = img->stackMax;
+	}
+	if (img->filesMax) {
+		scr.filesMax = img->filesMax;
+	}
+	for (int i = 0; i < scr.nConst; i++) {
+		int f = scrFindFn(m, scr.cname[i], strlen(scr.cname[i]));
+		if (f >= 0) {
+			scrStmt_t *fs = &m->st[m->fns[f].start];
+			loadFail(fs->src, fs->line, "function %s has the name of a .CONST", scr.cname[i]);
+		}
+	}
 	loadCalled(m);
 	return m;
+}
+
+scrMod_t *scrLoadModule(const char *name)
+{
+	scrImage_t *img = scrHostImage(name);
+	if (img) {
+		return linkImage(img);				/* RAM script: parsed already */
+	}
+	scrMod_t *m = parseModule(name);
+	loadCalled(m);
+	return m;
+}
+
+int scrParses(void)
+{
+	return s_parses;
+}
+
+void scrLastTimes(int *loadMs, int *runMs)
+{
+	*loadMs = scrCtxP ? (int)scr.tLoad : 0;
+	*runMs  = scrCtxP ? (int)scr.tRun : 0;
+}
+
+static void freeModule(scrMod_t *m)
+{
+	for (int j = 0; j < m->n; j++) {
+		scrHostFree(m->st[j].text);
+	}
+	for (int j = 0; j < m->nFns; j++) {
+		scrHostFree(m->fns[j].vars);
+	}
+	for (int j = 0; j < m->nRaw; j++) {
+		scrHostFree(m->raw[j].text);
+	}
+	scrHostFree(m->raw);
+	scrHostFree(m->st);
+	scrHostFree(m->fns);
+	scrHostFree(m->labels);
+	scrHostFree(m->mainVars);
+	scrHostFree(m);
+}
+
+const char *scrPrepare(const char *name, const char *text, size_t len, scrImage_t **out)
+{
+	static char err[sizeof(((scrCtx_t *)0)->msg) + SCR_PNAME_MAX + 16];
+	*out = NULL;
+	if (len > SCR_FILE_MAX) {
+		return "too big";
+	}
+	if (!s_parseCtx && !(s_parseCtx = scrHostAlloc(sizeof(scrCtx_t)))) {
+		return "no memory";
+	}
+	scrImage_t *img = scrHostAlloc(sizeof(scrImage_t));
+	if (!img) {
+		return "no memory";
+	}
+	scrCtx_t *prev = scrCtxOwn;
+	scrCtxOwn      = s_parseCtx;				/* not the run's: a script may be running */
+	scr.active   = true;
+	scr.nSrc     = scr.nMod = scr.nConst = 0;
+	scr.loaded   = 0;
+	scr.locSrc   = -1;
+	scr.locLine  = 0;
+	scr.cur      = NULL;
+	scr.stackMax = 0;					/* 0 after the parse = not set */
+	scr.filesMax = 0;
+	scr.pre.name   = name;
+	scr.pre.text   = text;
+	scr.pre.len    = len;
+	const char *e = NULL;
+	if (setjmp(scr.jb) == 0) {
+		img->mod         = parseModule(name);
+		img->mod->shared = true;
+		img->mod->img    = img;
+		img->refs        = 1;
+		img->nSrc        = scr.nSrc;
+		img->base        = 0;
+		for (int i = 0; i < scr.nSrc; i++) {
+			img->src[i]        = scr.src[i];
+			img->src[i].shared = true;
+		}
+		img->nConst = scr.nConst;
+		for (int i = 0; i < scr.nConst; i++) {
+			memcpy(img->cname[i], scr.cname[i], sizeof(img->cname[i]));
+			img->cval[i]  = scr.cval[i];
+			img->ctext[i] = scr.ctext[i];
+		}
+		img->stackMax = scr.stackMax;
+		img->filesMax = scr.filesMax;
+		scr.nSrc = scr.nMod = scr.nConst = 0;		/* the image owns them now */
+	} else {
+		if (scr.locSrc >= 0) {
+			snprintf(err, sizeof(err), "%s:%d: %s", scrSrcLabel(scr.locSrc), scr.locLine, scr.msg);
+		} else {
+			snprintf(err, sizeof(err), "%s", scr.msg);
+		}
+		e = err;
+		scrUnloadAll();
+		scrHostFree(img);
+		img = NULL;
+	}
+	scr.pre.name = NULL;
+	scr.active   = false;
+	scrCtxOwn    = prev;
+	*out = img;
+	return e;
+}
+
+scrImage_t *scrImageRef(scrImage_t *img)
+{
+	if (img) {
+		__atomic_add_fetch(&img->refs, 1, __ATOMIC_SEQ_CST);
+	}
+	return img;
+}
+
+void scrImageFree(scrImage_t *img)
+{
+	if (!img || __atomic_sub_fetch(&img->refs, 1, __ATOMIC_SEQ_CST) > 0) {
+		return;					/* still held, or a run still uses it */
+	}
+	freeModule(img->mod);
+	for (int i = 0; i < img->nSrc; i++) {
+		scrHostFree(img->src[i].text);
+		scrHostFree(img->src[i].lines);
+	}
+	for (int i = 0; i < img->nConst; i++) {
+		scrHostFree(img->cval[i]);
+	}
+	scrHostFree(img);
 }
 
 int scrFindFn(scrMod_t *m, const char *name, int len)
@@ -997,27 +1228,18 @@ int scrFindLabel(scrMod_t *m, int fn, const char *name, int len)
 void scrUnloadAll(void)
 {
 	for (int i = 0; i < scr.nMod; i++) {
-		scrMod_t *m = scr.mod[i];
-		for (int j = 0; j < m->n; j++) {
-			scrHostFree(m->st[j].text);
+		if (scr.mod[i]->shared) {
+			scrImageFree(scr.mod[i]->img);		/* a RAM script: this run's reference */
+		} else {
+			freeModule(scr.mod[i]);
 		}
-		for (int j = 0; j < m->nFns; j++) {
-			scrHostFree(m->fns[j].vars);
-		}
-		for (int j = 0; j < m->nRaw; j++) {
-			scrHostFree(m->raw[j].text);
-		}
-		scrHostFree(m->raw);
-		scrHostFree(m->st);
-		scrHostFree(m->fns);
-		scrHostFree(m->labels);
-		scrHostFree(m->mainVars);
-		scrHostFree(m);
 	}
 	scr.nMod = 0;
 	for (int i = 0; i < scr.nSrc; i++) {
-		scrHostFree(scr.src[i].text);
-		scrHostFree(scr.src[i].lines);
+		if (!scr.src[i].shared) {
+			scrHostFree(scr.src[i].text);
+			scrHostFree(scr.src[i].lines);
+		}
 	}
 	scr.nSrc = 0;
 	for (int i = 0; i < scr.nConst; i++) {

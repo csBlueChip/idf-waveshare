@@ -1,0 +1,3 @@
+> before
+<<SCRIPT t_end1 END|42>>
+[result END]

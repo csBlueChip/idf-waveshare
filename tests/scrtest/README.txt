@@ -71,6 +71,17 @@ last line [result END|STOPPED|ERROR|NOFN].
     -dump name        print data file name after the run, between
                       [name] and [end] (repeat for more)
 
+  RAM scripts (as the game engine's gameScript, 0.8.7):
+    -ram name         parse name.s once into RAM before the runs (INSERTs
+                      expanded); every load of name then links it - no
+                      read, no parse. Repeat for more. A load error is
+                      printed at once ([ram name: reason])
+    -times n          run the script n times; after each run the number of
+                      files parsed in it is printed
+    -list name        after the runs: LIST name (a RAM script's kept text)
+  In a script, XRAM name / XUNRAM name load / forget a RAM script while it
+  runs (as the engine does from its own task, 0.8.8).
+
   Test-suite layout:
     -test             SD is the folder holding the scripts themselves;
                       data files live in memory (empty at the start,

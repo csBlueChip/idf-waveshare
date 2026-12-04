@@ -57,6 +57,7 @@ typedef struct {
 	bool              load;
 	bool              system;		/* BOOT watcher on */
 	bool              game;			/* started by the game engine */
+	bool              ram;			/* started in engine mode: RAM scripts apply */
 	SemaphoreHandle_t done;			/* given when the run ends (NULL: none) */
 	scrResult_t      *res;
 } scriptJob_t;
@@ -85,6 +86,23 @@ static volatile bool     s_stopReq, s_pauseReq, s_abort;
 static volatile int      s_go = -1;
 static volatile bool     s_inputWait, s_inputHave;
 static volatile bool     s_gameRun;		/* the current run was started by the engine */
+static char              s_endMsg[320];	/* the run's final <<SCRIPT ...>>: sent once the slot is free */
+static volatile bool     s_ramRun;		/* the current run sees the RAM scripts */
+static SemaphoreHandle_t s_runLock;	/* the run context: a run, or CALL's check */
+static SemaphoreHandle_t s_ramLock;	/* the RAM-script table (recursive: a parse reads it) */
+
+/* RAM scripts (gameScript / gameScriptFile): parsed once (in the caller's own
+ * context, so also while a script runs), text kept. A run that linked one
+ * holds a reference: replaced or forgotten, it lives until that run ends. */
+typedef struct {
+	char        name[SCR_FNAME_MAX + 1];
+	char        file[SCR_FNAME_MAX + 1];	/* gameScriptFile: the file it came from */
+	char       *text;
+	size_t      len;
+	scrImage_t *img;
+} scriptRam_t;
+static scriptRam_t s_ram[SCRIPT_RAM_MAX];
+static int         s_nRam;
 static EXT_RAM_BSS_ATTR char s_inputLine[CMD_LINE_MAX + 1];
 static int64_t           s_lastYield;
 static int64_t           s_watchDown;
@@ -99,6 +117,7 @@ static volatile bool     s_usbHave;
 static EXT_RAM_BSS_ATTR char s_usbCmd[CMD_LINE_MAX + 1];
 
 static void        scriptTask(void *arg);
+static void        scriptNotifyNow(const char *text);
 static void        scriptWakeCb(void *arg);
 static void        scriptWatchCb(void *arg);
 static bool        scriptStart(const char *name, const char *args, const char *fn, bool load, bool system,
@@ -127,7 +146,9 @@ esp_err_t scriptInit(void)
 	s_sig    = xSemaphoreCreateBinary();
 	s_evLock = xSemaphoreCreateMutex();
 	s_taskLock = xSemaphoreCreateMutex();
-	if (!s_jobs || !s_sig || !s_evLock || !s_taskLock) {
+	s_runLock  = xSemaphoreCreateMutex();
+	s_ramLock  = xSemaphoreCreateRecursiveMutex();
+	if (!s_jobs || !s_sig || !s_evLock || !s_taskLock || !s_runLock || !s_ramLock) {
 		return ESP_ERR_NO_MEM;
 	}
 	esp_timer_create_args_t w = { .callback = scriptWakeCb, .name = "scrwake" };
@@ -418,8 +439,160 @@ static bool scriptPath(const char *name, char *out, size_t n)
 	return true;
 }
 
+/* ---------------- RAM scripts ---------------- */
+
+/* RAM scripts apply to the caller: engine mode is on, and this is not a run
+ * that started before it (the engine's own task, dev-mode lines, runs of
+ * engine mode). */
+static bool scriptRamOn(void)
+{
+	return gameActive() && (!scriptIsCaller() || s_ramRun);
+}
+
+static int scriptRamFind(const char *name)
+{
+	if (!scriptRamOn()) {
+		return -1;
+	}
+	for (int i = 0; i < s_nRam; i++) {
+		if (!strcasecmp(s_ram[i].name, name)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+scrImage_t *scrHostImage(const char *name)
+{
+	xSemaphoreTakeRecursive(s_ramLock, portMAX_DELAY);
+	int         i   = scriptRamFind(name);
+	scrImage_t *img = i >= 0 ? scrImageRef(s_ram[i].img) : NULL;	/* the run's reference */
+	xSemaphoreGiveRecursive(s_ramLock);
+	return img;
+}
+
+bool scrHostSrcRam(const char *name)
+{
+	xSemaphoreTakeRecursive(s_ramLock, portMAX_DELAY);
+	bool y = scriptRamFind(name) >= 0;
+	xSemaphoreGiveRecursive(s_ramLock);
+	return y;
+}
+
+static char *scriptReadCard(const char *name, size_t *len, const char **err);
+
+static bool scriptRamNameOk(const char *name)
+{
+	size_t l = strlen(name);
+	return l > 0 && l <= SCR_FNAME_MAX && !scriptIsSys(name) && nameOk(name, (int)l);
+}
+
+/* Under s_ramLock: text parsed, then the entry added / replaced (a failed
+ * parse leaves the old one). */
+static const char *scriptRamPut(const char *name, const char *text, size_t len, const char *file)
+{
+	int i = -1;
+	for (int k = 0; k < s_nRam; k++) {
+		if (!strcasecmp(s_ram[k].name, name)) {
+			i = k;
+		}
+	}
+	if (i < 0 && s_nRam >= SCRIPT_RAM_MAX) {
+		return "too many";
+	}
+	char *t = scrHostAlloc(len + 1);
+	if (!t) {
+		return "no memory";
+	}
+	memcpy(t, text, len);
+	scrImage_t *img;
+	const char *e = scrPrepare(name, t, len, &img);
+	if (e) {
+		scrHostFree(t);
+		return e;
+	}
+	if (i < 0) {
+		i = s_nRam++;
+	} else {
+		scrImageFree(s_ram[i].img);
+		scrHostFree(s_ram[i].text);
+	}
+	snprintf(s_ram[i].name, sizeof(s_ram[i].name), "%s", name);
+	snprintf(s_ram[i].file, sizeof(s_ram[i].file), "%s", file ? file : "");
+	s_ram[i].text = t;
+	s_ram[i].len  = len;
+	s_ram[i].img  = img;
+	ESP_LOGI(TAG, "ram script %s: parsed (%u bytes)", name, (unsigned)len);
+	return NULL;
+}
+
+static void scriptRamDrop(int i)
+{
+	scrImageFree(s_ram[i].img);				/* the table's reference */
+	scrHostFree(s_ram[i].text);
+	s_ram[i] = s_ram[--s_nRam];
+	memset(&s_ram[s_nRam], 0, sizeof(s_ram[0]));
+}
+
+const char *scriptRamSet(const char *name, const char *text, size_t len)
+{
+	if (!name || !scriptRamNameOk(name)) {
+		return "bad name";
+	}
+	if (text && len == 0) {
+		len = strlen(text);
+	}
+	if (text && len > SCR_FILE_MAX) {
+		return "too big";
+	}
+	xSemaphoreTakeRecursive(s_ramLock, portMAX_DELAY);
+	const char *e = NULL;
+	if (!text) {						/* forget it */
+		int i = -1;
+		for (int k = 0; k < s_nRam; k++) {
+			if (!strcasecmp(s_ram[k].name, name)) {
+				i = k;
+			}
+		}
+		if (i >= 0) {
+			scriptRamDrop(i);
+		}
+	} else {
+		e = scriptRamPut(name, text, len, NULL);
+	}
+	xSemaphoreGiveRecursive(s_ramLock);
+	return e;
+}
+
+const char *scriptRamFile(const char *name, const char *file)
+{
+	if (!name || !scriptRamNameOk(name) || !file || !scriptRamNameOk(file)) {
+		return "bad name";
+	}
+	xSemaphoreTakeRecursive(s_ramLock, portMAX_DELAY);
+	size_t      len;
+	const char *err = "not found";
+	char       *t   = scriptReadCard(file, &len, &err);	/* the game's .s rules, not RAM */
+	const char *e   = t ? scriptRamPut(name, t, len, file) : (strcmp(err, "file not found") ? err : "not found");
+	scrHostFree(t);
+	xSemaphoreGiveRecursive(s_ramLock);
+	return e;
+}
+
+void scriptRamClear(void)
+{
+	xSemaphoreTakeRecursive(s_ramLock, portMAX_DELAY);
+	while (s_nRam) {
+		scriptRamDrop(s_nRam - 1);			/* one a run still uses goes with it */
+	}
+	xSemaphoreGiveRecursive(s_ramLock);
+}
+
 static bool scriptExists(const char *name)
 {
+	if (scrHostSrcRam(name)) {
+		return true;
+	}
 	char        path[SCRIPT_PATH_MAX];
 	struct stat st;
 	if (!scriptPath(name, path, sizeof(path))) {
@@ -435,7 +608,7 @@ static bool scriptExists(const char *name)
 static bool scriptStart(const char *name, const char *args, const char *fn, bool load, bool system,
                         bool wait, scrResult_t *res)
 {
-	scriptJob_t job = { .load = load, .system = system, .game = gameIsCaller(), .res = res };
+	scriptJob_t job = { .load = load, .system = system, .game = gameIsCaller(), .ram = gameActive(), .res = res };
 	snprintf(job.name, sizeof(job.name), "%s", name);
 	snprintf(job.args, sizeof(job.args), "%s", args ? args : "");
 	snprintf(job.fn, sizeof(job.fn), "%s", fn ? fn : "");
@@ -493,7 +666,10 @@ static void scriptTask(void *arg)
 		s_go        = -1;
 		s_inputWait = s_inputHave = false;
 		s_system    = job.system;
+		xSemaphoreTake(s_runLock, portMAX_DELAY);	/* the interpreter is this run's */
 		s_gameRun   = job.game;
+		s_ramRun    = job.ram;
+		s_endMsg[0] = '\0';
 		s_running   = true;
 		s_lastYield = esp_timer_get_time() / 1000;
 		xSemaphoreTake(s_sig, 0);
@@ -503,12 +679,19 @@ static void scriptTask(void *arg)
 			esp_timer_start_periodic(s_watch, SCRIPT_WATCH_MS * 1000);
 		}
 
+		static char hint[CMD_LINE_MAX + 1];	/* UI HINT before the run (this task only) */
+		uiHintGet(hint, sizeof(hint));
 		if (job.fn[0]) {
 			snprintf(s_curName, sizeof(s_curName), "%s.%s", job.name, job.fn);
 		} else {
 			snprintf(s_curName, sizeof(s_curName), "%s", job.name);
 		}
 		scrResult_t r = scrRun(job.name, job.args, job.fn[0] ? job.fn : NULL, job.load);
+		int lms, rms;
+		scrLastTimes(&lms, &rms);
+		ESP_LOGI(TAG, "script %s: load %d ms, run %d ms", s_curName, lms, rms);
+		s_ramRun = false;
+		xSemaphoreGive(s_runLock);
 
 		if (job.system) {
 			esp_timer_stop(s_watch);
@@ -517,10 +700,18 @@ static void scriptTask(void *arg)
 		s_paused  = false;
 		s_abort   = false;
 		s_system  = false;
-		s_running = false;
+		uiHintSet(hint);			/* the caller's hint back (sent if changed) */
+		static char end[sizeof(s_endMsg)];	/* this task only */
+		snprintf(end, sizeof(end), "%s", s_endMsg);
+		s_endMsg[0] = '\0';
+		s_running   = false;			/* the slot is free: now tell them */
+		bool sent   = false;
 		if (s_gameRun) {
 			s_gameRun = false;
-			gameScriptEnded();		/* held lines back to the engine */
+			sent = gameScriptEnded(end[0] && uiHasClient() ? end : NULL);	/* END, then held lines */
+		}
+		if (end[0] && !sent) {
+			scriptNotifyNow(end);
 		}
 		if (job.res) {
 			*job.res = r;
@@ -632,6 +823,26 @@ static void usbReply2(const char *text)
 
 char *scrHostRead(const char *name, size_t *len, const char **err)
 {
+	xSemaphoreTakeRecursive(s_ramLock, portMAX_DELAY);
+	int r = scriptRamFind(name);
+	if (r >= 0) {						/* RAM script: its kept text */
+		char *b = scrHostAlloc(s_ram[r].len + 1);
+		if (b) {
+			memcpy(b, s_ram[r].text, s_ram[r].len);
+			*len = s_ram[r].len;
+		} else {
+			*err = "out of memory";
+		}
+		xSemaphoreGiveRecursive(s_ramLock);
+		return b;
+	}
+	xSemaphoreGiveRecursive(s_ramLock);
+	return scriptReadCard(name, len, err);
+}
+
+/* name.s from the card (the game's folder first for the engine), never RAM. */
+static char *scriptReadCard(const char *name, size_t *len, const char **err)
+{
 	char        path[SCRIPT_PATH_MAX];
 	struct stat st;
 	if (!scriptPath(name, path, sizeof(path))) {
@@ -722,7 +933,32 @@ void scrHostDebug(const char *text)
 	dbgf("%s", text);
 }
 
+/* <<SCRIPT name END>> / STOPPED>> / ERR ...>>: the end of a run. */
+static bool scriptIsFinal(const char *text)
+{
+	if (strncmp(text, "<<SCRIPT ", 9) != 0) {
+		return false;
+	}
+	const char *w = strchr(text + 9, ' ');			/* after the name */
+	return w && (!strncmp(w, " END>>", 6) || !strncmp(w, " END|", 5) || !strncmp(w, " EXIT>>", 7) ||
+	             !strncmp(w, " EXIT|", 6) || !strncmp(w, " STOPPED>>", 10) || !strncmp(w, " ERR ", 5));
+}
+
+/* The end of a run is held back until the script slot is free (scriptTask),
+ * so a client that starts the next script on END is not refused. */
 void scrHostNotify(const char *text)
+{
+	if (scriptIsCaller() && scriptIsFinal(text)) {
+		if (s_endMsg[0]) {
+			scriptNotifyNow(s_endMsg);		/* never lose one */
+		}
+		snprintf(s_endMsg, sizeof(s_endMsg), "%s", text);
+		return;
+	}
+	scriptNotifyNow(text);
+}
+
+static void scriptNotifyNow(const char *text)
 {
 	if (!uiHasClient()) {
 		ESP_LOGI(TAG, "%.*s", (int)strcspn(text, "\n"), text);
@@ -1249,7 +1485,11 @@ static const char *scriptCmdCall(const char *args, cmdReply_t reply)
 	if (!scriptExists(name)) {
 		return "not found";
 	}
+	if (xSemaphoreTake(s_runLock, 0) != pdTRUE) {	/* a RAM-script parse uses the interpreter */
+		return "script running";
+	}
 	const char *e = scrFnCheck(name, fn);
+	xSemaphoreGive(s_runLock);
 	if (e) {
 		return e;
 	}
@@ -1337,7 +1577,16 @@ static const char *scriptCmdVars(int argc, char *argv[], cmdReply_t reply)
 static const char *scriptCmdList(int argc, char *argv[], cmdReply_t reply)
 {
 	if (argc == 0 && !s_running) {
-		int         n   = 0;
+		int n = 0;
+		if (scriptRamOn()) {					/* RAM scripts first */
+			xSemaphoreTakeRecursive(s_ramLock, portMAX_DELAY);
+			for (int i = 0; i < s_nRam; i++, n++) {
+				char nm[2 * SCR_FNAME_MAX + 8];
+				snprintf(nm, sizeof(nm), s_ram[i].file[0] ? "%s (%s.s)" : "%s", s_ram[i].name, s_ram[i].file);
+				sysListEntry("ram", (long)s_ram[i].len, nm, reply);
+			}
+			xSemaphoreGiveRecursive(s_ramLock);
+		}
 		const char *err = sysListDir(SCRIPT_DIR, ".s", "", false, reply, &n);
 		if (!err) {
 			err = sysListDir(SCRIPT_SYS_DIR, ".s", SCR_SYS_PREFIX, false, reply, &n);

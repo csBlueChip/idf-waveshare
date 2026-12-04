@@ -60,6 +60,8 @@ typedef struct {
 	char      *mainVars;	/* main body VARS, as scrFn_t.vars */
 	scrStmt_t *raw;		/* loader: statements before the structure pass */
 	int        nRaw;
+	bool       shared;	/* part of a RAM script (scrPrepare): not freed with the run */
+	struct scrImage *img;	/* shared: its image (one reference per run that linked it) */
 } scrMod_t;
 
 typedef struct {
@@ -67,7 +69,12 @@ typedef struct {
 	char  *text;		/* whole file, lines NUL-separated */
 	char **lines;
 	int    nLines;
+	bool   shared;		/* part of a RAM script: not freed with the run */
+	char   label[SCR_PNAME_MAX + 5];	/* shown in messages: "ram:name" for RAM text, else "" */
 } scrSrc_t;
+
+/* Source name as shown in messages (ram:name for RAM text). */
+const char *scrSrcLabel(int src);
 
 /* ---------- values ---------- */
 
@@ -124,6 +131,17 @@ typedef struct {
 	bool      ctext[SCR_CONSTS];		/* value was one quoted string: text, quotes removed */
 	int       nConst;
 	int       stackMax;
+	int64_t   tLoad, tRun;		/* last run: load / run time (ms) */
+	struct {				/* loader: heredoc opener on the current line */
+		scrMod_t *m;
+		int       idx;
+		bool      dash;
+		char      word[32];
+	} hd;
+	struct {				/* scrPrepare: the main file's text */
+		const char *name, *text;
+		size_t      len;
+	} pre;
 
 	/* running */
 	bool       active;
@@ -151,6 +169,9 @@ typedef struct {
 	scrStmt_t *cur;			/* statement being run */
 	int        curDepth;
 	bool       exitReq;		/* EXIT / UI switch */
+	bool       endExit;		/* ended by EXIT outside main (<<SCRIPT x EXIT>>) */
+	bool       endHas;		/* END / EXIT carries a value */
+	scrVar_t   endVal;
 
 	/* data files: positions (1 = first byte) */
 	struct scrFile { char name[SCR_FNAME_MAX + 1]; long pos; } *files;	/* filesMax slots */
@@ -168,8 +189,12 @@ typedef struct {
 } scrCtx_t;
 
 /* the run state lives in a block from scrHostAlloc (PSRAM in the firmware) */
-extern scrCtx_t *scrCtxP;
-#define scr (*scrCtxP)
+/* scrCtxP: the run's context (shared by every task, as the console helpers
+ * read the running script). scrCtxOwn: a task's own context while it parses
+ * a RAM script (scrPrepare), so it can parse while a script runs. */
+extern scrCtx_t                *scrCtxP;
+extern _Thread_local scrCtx_t  *scrCtxOwn;
+#define scr (*(scrCtxOwn ? scrCtxOwn : scrCtxP))
 bool scrEnsureCtx(void);
 
 /* breakpoints (kept between runs) */

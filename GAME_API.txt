@@ -42,7 +42,7 @@ Principles
   #define GAME_TASK_STACK     16384   /* the engine task's stack (bytes) */
   #define GAME_TASK_PRIO      3       /* below the UI tasks */
 
-  gameGet, gameQEnable, gameQueueInput, gameStdout, gameCmd, gprint* and gameStop may be
+  gameGet, gameQEnable, gameQueueInput, gameStdout, gameScript, gameScriptFile, gameCmd, gprint* and gameStop may be
   called from the engine task only; gameNow from any task.
 
   API version (checked when compiling): the system's game.h defines
@@ -238,6 +238,8 @@ Principles
     gameCmd("BTN 1 1 1 0", NULL);            button 1: short + long events
     gameCmd("IMG bedroom 0 0", NULL);        picture on the LCD
     gameCmd("TIMER 1 30000", NULL);          engine timer 1: once, in 30 s
+    gameCmd("UI HINT \"north or look?\"", NULL);  the command box hint (0.8.3;
+                                             the UI's hint is back when the game ends)
     gameCmd("CALL pirates.boast 3", NULL);   a puzzle script
     gprint(description);                     a room description
     gprintg("7---9\n| X |\n1---3\n");       a small box
@@ -269,6 +271,9 @@ Principles
     INPUT); a line typed while it is not at INPUT waits for its next INPUT.
   - Lines still waiting when the script ends go to GAME_Q_INPUT, in order,
     after the "SCRIPT ... END" event.
+  - The END / STOPPED / ERR event is sent once the script slot is free
+    (0.8.6): a CALL / RUN made on it is accepted, and the lines above are
+    already back in GAME_Q_INPUT (a script started next cannot take them).
   - The script talks to the engine with the command GAME <words>: the engine
     gets a COMMAND message (text = the words) and answers with m->reply(...);
     GET $v = GAME <words> gives the script that answer. The words are the
@@ -276,10 +281,49 @@ Principles
     START and STOP, which the system keeps. m->reply is valid until the
     next gameGet(); not called by then, the system answers ERR no reply (the
     script is waiting for it). GAME <words> with no engine: ERR no engine.
-  - The script's end arrives as an EVENT: "SCRIPT pirates.boast END" or
-    "SCRIPT pirates.boast ERR <why>".
+  - The script's end arrives as an EVENT: "SCRIPT pirates.boast END",
+    "SCRIPT pirates.boast END|<value>" (RETURN value in its main or CALLed
+    function, or EXIT value from anywhere, 0.8.8), "... STOPPED" or
+    "... ERR <why>". The value is the
+    rest of the text after '|' (a new line as \n, at most 200 characters,
+    cut with ...); "END|" = an empty value, "END" = none. All of these mean
+    the script slot is free.
   - The engine's timers keep running while a script runs; events the
     script does not take (no ON for that source) still reach the engine.
+
+  RAM scripts (0.8.7): parsed once, CALLed many times
+    #define GAME_SCRIPTS_MAX 32
+    const char *gameScript(const char *name, const char *p, size_t len);
+    const char *gameScriptFile(const char *name, const char *file);
+  - a] gameScript: the text p, len bytes (len 0 = strlen(p)), copied - the
+    engine may free it. p NULL forgets name (either kind).
+    b] gameScriptFile: file found as a game's CALL finds it
+    (/games/<game>/scripts/file.s, then /scripts/file.s), read now.
+  - The text is parsed now: INSERTs expanded from the same search path and
+    parsed with it, then statements, blocks, functions, labels, .CONST,
+    .STACK / .FILES kept with the text (PSRAM). Load errors come back here,
+    not at the first CALL.
+  - Every CALL / RUN of name - by the engine, by its scripts, or !! lines in
+    dev mode - uses the parsed script: no card read, no parse. A literal
+    CALL other.fn inside it is resolved at each run: a RAM script is linked
+    the same way, any other name is loaded from the card for that run (as
+    always). Literal CALL targets are found when the run loads, so a RAM
+    script added during a run is used from the next run on.
+  - name overrides a card script of the same name; the same name again
+    replaces it (a failed load keeps the old one). Names: letters, digits,
+    '_', max 31, one flat space shared with the card's script names - prefix
+    them (mino_gate). At most GAME_SCRIPTS_MAX, each at most 32 KB with its
+    INSERTs. All are forgotten when engine mode ends.
+  - Allowed while a script runs (0.8.8: parsed in the engine task's own
+    context): preload the next room's scripts mid-puzzle. Replacing or
+    forgetting one the running script uses is fine too - that run keeps
+    the old one, later runs get the new one. Errors: "bad name", "not
+    found", "too big", "too many", "no memory", "no engine", or the load
+    error ("name:line: reason").
+  - Messages name RAM sources ram:name (ERR, PAUSED, STACK, TRACE); LIST
+    shows the RAM scripts first ("ram  1.2K hello", "ram   812 riddle
+    (riddle1.s)"), LIST name their kept text. The console logs every run:
+    "script name.fn: load n ms, run n ms" (load ~0 for a RAM script).
 
 
 7. Input, events, timers

@@ -1,0 +1,38 @@
+[ram r_two: parsed, 1 parse(s) so far]
+[ram r_lib: parsed, 2 parse(s) so far]
+[ram r_bad: ram:r_bad:2: block without END]
+[ram r_none: file not found]
+> hello you (ram)
+> r_two.dbl 21 = 42
+> ping (card)
+> twice 5 = 10
+<<SCRIPT t_ram END>>
+[result END, run 1: 2 file(s) parsed]
+> hello you (ram)
+> r_two.dbl 21 = 42
+> ping (card)
+> twice 5 = 10
+<<SCRIPT t_ram END>>
+[result END, run 2: 2 file(s) parsed]
+> hello you (ram)
+> r_two.dbl 21 = 42
+> ping (card)
+> twice 5 = 10
+<<SCRIPT t_ram END>>
+[result END, run 3: 2 file(s) parsed]
+[LIST r_lib]
+     1   # r_lib.s - a RAM script (t_ram, -ram r_lib): parsed once, run many times
+     2   .CONST GREET "hello"
+     3   INSERT r_inc
+     4   
+     5   FN hi $who
+     6   	LET $g = GREET				# its .CONST, linked with it
+     7   	PRINT "$g $who (ram)"
+     8   	LET $d = CALL r_two.dbl 21
+     9   	PRINT "r_two.dbl 21 = $d"
+    10   	CALL r_card.ping
+    11   END
+    12   
+    13   FN oops
+    14   	LET $x = 1 / 0
+    15   END

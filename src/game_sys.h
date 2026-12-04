@@ -27,8 +27,12 @@ bool gameLine(const char *line);
 /* Script INPUT starts waiting: a line typed earlier for it (true). */
 bool gameHeldTake(char *out, size_t n);
 
-/* The script ended: lines still held go to the engine's input queue. */
-void gameScriptEnded(void);
+/* An engine-started script ended (its slot is free): endText (its final
+ * <<SCRIPT ... END|STOPPED|ERR ...>>, or NULL) goes to the engine as an
+ * EVENT, then the lines still held to its input queue - in one step, so the
+ * engine sees END first and a script it starts next cannot take those lines.
+ * true = endText was queued for the engine (the caller sends nothing). */
+bool gameScriptEnded(const char *endText);
 
 /* An event line "<<...>>\n": true = it went to the engine (the client does
  * not get it, except in dev mode, where it is sent to the client too). */

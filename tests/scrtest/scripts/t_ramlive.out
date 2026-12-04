@@ -1,0 +1,19 @@
+[ram r_two: parsed, 1 parse(s) so far]
+[ram r_lib: parsed, 2 parse(s) so far]
+> hello you (ram)
+> r_two.dbl 21 = 42
+> ping (card)
+[ram r_new: parsed, 6 parse(s) so far]
+> r_new.x ran
+[ram r_lib: forgotten]
+> twice 4 = 8 (r_lib kept by this run)
+<<SCRIPT t_ramlive END>>
+[result END, run 1: 4 file(s) parsed]
+> hello you (ram)
+> r_two.dbl 21 = 42
+> ping (card)
+[ram r_new: parsed, 10 parse(s) so far]
+> r_new.x ran
+> twice 4 = 8 (r_lib kept by this run)
+<<SCRIPT t_ramlive END>>
+[result END, run 2: 4 file(s) parsed]

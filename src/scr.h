@@ -26,6 +26,33 @@ typedef enum {
  * first line (LOAD). Blocks until the script ends. Sends <<SCRIPT ...>>. */
 scrResult_t scrRun(const char *name, const char *args, const char *fn, bool load);
 
+/*
+ * RAM scripts: a script parsed once and kept (scrImage_t), then used by every
+ * run that loads that name (the host's scrHostImage) - no read, no parse.
+ * scrPrepare: name's text (len bytes) -> *out. INSERTs are expanded from the
+ * host's search path (scrHostRead) and parsed with it; literal CALL file.fn
+ * targets are not loaded here but when a run links the image. No script may
+ * be running (the host makes sure). NULL = OK, else the load error
+ * ("file:line: reason").
+ */
+typedef struct scrImage scrImage_t;
+const char *scrPrepare(const char *name, const char *text, size_t len, scrImage_t **out);
+
+/* References: *out comes with one (the holder's). scrHostImage returns a new
+ * one for the run that links it, dropped when that run ends. scrImageFree
+ * drops one; the image is freed with the last - a run still using a RAM
+ * script that was replaced or forgotten keeps it until it ends. Any task;
+ * scrPrepare runs in the caller's own context, so it may run while a script
+ * runs (the host serialises scrPrepare calls). */
+scrImage_t *scrImageRef(scrImage_t *img);
+void        scrImageFree(scrImage_t *img);
+
+/* Modules parsed so far (all runs; RAM scripts linked are not counted). */
+int scrParses(void);
+
+/* The last run: ms spent loading (read + parse, or linking) and running. */
+void scrLastTimes(int *loadMs, int *runMs);
+
 /* UI CALL file.fn: NULL if name.s loads and has function fn, else why not
  * ("no function fn in name" or the load error). */
 const char *scrFnCheck(const char *name, const char *fn);

@@ -82,7 +82,14 @@ implementation:
 
   Messages to the UI (never seen by scripts; name is file.fn when only a
   function runs - UI CALL, system scripts' before / instead / after):
-    <<SCRIPT name END>>                    finished or EXIT
+    <<SCRIPT name END>>                    finished: the end of main,
+                                           RETURN in main (in a CALL run: in
+                                           its function), or EXIT anywhere
+    <<SCRIPT name END|value>>              the same with RETURN / EXIT value
+                                           (0.8.8): the rest of the line; a
+                                           new line as \n, cut at 200
+                                           characters with ...; END| = an
+                                           empty value
     <<SCRIPT name STOPPED>>                killed by STOP
     <<SCRIPT name ERR file:n: reason>>     stopped by an error (file and
                                            line, so INSERTs are clear)
@@ -141,7 +148,7 @@ implementation:
     (CLS 0,0,0, IMU TAP 1 0 0, ...). Before it runs, every $variable in
     it is replaced by its value; "\$" is a literal '$'.
       FBOX $x $y 10 10 255,0,0
-  - A colour is one word: r,g,b, RRGGBB or @h,s,l (README, LED). Build it
+  - A colour is one word: 0 (black), r,g,b, RRGGBB or @h,s,l (README, LED). Build it
     from variables with commas: LED $r,$g,$b ; CLS @$h,100,50 (stepping
     $h through 0..359 gives a rainbow). Commands need whole numbers.
   - Order: a line is split into statements at ';' and its comment is
@@ -591,7 +598,9 @@ implementation:
   GOTO label         only to a label in the same or an enclosing block of
                      the same function: leaving loops / SWITCH is fine,
                      jumping into a block is an error
-  EXIT               end the script, from any nesting level
+  EXIT [expr]        end the script, from any nesting level; expr (number
+                     or text) is the script's result: <<SCRIPT name
+                     END|value>>
 
   Blocks nest up to 8 deep.
 
@@ -602,7 +611,9 @@ implementation:
   FN name [$a [$b ...]]
     ...
     RETURN [expr]          sets $.ret (empty without expr); in the main
-                           body RETURN works as EXIT
+                           body (and in a CALL run's function) RETURN
+                           works as EXIT: expr is the script's result
+                           (<<SCRIPT name END|value>>)
   END
 
   - The arguments are $arg / $arg[n]; named parameters $a $b ... are also

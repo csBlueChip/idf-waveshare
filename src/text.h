@@ -40,7 +40,7 @@
  *   TCLS n [colour|AUTO]  set the paper (if given), fill the box with it,
  *                     cursor 0,0. Paper NONE: filled with the AUTO colour
  *                     (paper stays NONE). TCLS n NONE is an error.
- *   colour = r,g,b, RRGGBB or @h,s,l (cmdParseColour)
+ *   colour = 0, r,g,b, RRGGBB or @h,s,l (cmdParseColour)
  *
  * Typing effect (speed > 0): after each drawn character (including spaces) the
  * screen is updated and the next waits 'speed' ms (FreeRTOS tick resolution);

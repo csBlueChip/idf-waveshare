@@ -1,20 +1,30 @@
 [cmd BTN 1 1 0 0]
-[cmd CLS 000000]
+[cmd SCR AUTO 0]
+[cmd ROT]
+[cmd ROT 1]
+[gameScriptFile riddle <- riddle.s]
+[gameScript hello, 137 bytes]
+[gameScriptFile extra <- nosuch.s: not found]
+(p) \ilk(gameScriptFile nosuch: not found)
 (p) \ilyDemo adventure\ip - player tester (help for commands)
+A new game.
 (g) \ilc7------------9
 \ilc| \ilyGreat Hall\ilc |
 \ilc1------------3
 [cmd IMG hall]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG candle 56 124]
+[cmd SCR UPD]
 (p) A cold stone hall. Dust drifts in the light from a high window.
 Doors lead north and east.
 \ilgThere is a candle here.\ip
 \ilmExits: n e\ip
 > help
-(p) \ilyDEMO\ip: \ilglook n s e w take drop inv talk time save load
+(p) \ilyDEMO\ip: \ilglook n s e w take drop inv talk hello time save load
 \ilg      log on|off|colour|gfx|esc flood quit help\ip (BTN 1 = look)
 > take candle
 You take the candle.
+[cmd IMG hall]
+[cmd SCR UPD]
 [cmd LED 40,20,0]
 [cmd TIMER 1 20000 20000]
 > inv
@@ -25,21 +35,44 @@ The candle flickers.
 (g) \ilc7---------9
 \ilc| \ilyLibrary\ilc |
 \ilc1---------3
-[cmd IMG library]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG library_lit]
+[cmd SCR UPD]
 (p) Shelves of crumbling books. A sphinx sits by the fire, watching
 you. Perhaps you could talk to it.
 \ilmExits: s\ip
+> drop candle
+You drop the candle.
+[cmd IMG library_lit]
+[cmd IMG candle 30 132]
+[cmd SCR UPD]
+[cmd LED 0,0,0]
+[cmd TIMER 1 STOP]
+> take candle
+You take the candle.
+[cmd IMG library_lit]
+[cmd SCR UPD]
+[cmd LED 40,20,0]
+[cmd TIMER 1 20000 20000]
 > talk
 [cmd CALL riddle.ask (replies to the client)]
+[gameScript hello, 137 bytes]
 [GAME GET solved]
   [reply] "0"
-[GAME SET solved 1]
-  [reply] ""
 [GAME ADD gold 10]
   [reply] "10"
+[event SCRIPT riddle.ask END|1]
+The sphinx nods slowly.
+[GAME GET solved]
+  [reply] "1"
 [GAME FOO bar]
   [reply] "ERR GAME: SET|GET|ADD gold|solved [n]"
+> hello
+[cmd CALL hello.greet tester 1 (replies to the client)]
+[event SCRIPT hello.greet END]
+[cmd CALL hello.greet tester 2 (replies to the client)]
+[event SCRIPT hello.greet END]
+[cmd CALL hello.greet tester 3 (replies to the client)]
+[event SCRIPT hello.greet END]
 > w
 You cannot go that way.
 > s
@@ -47,7 +80,7 @@ You cannot go that way.
 \ilc| \ilyGreat Hall\ilc |
 \ilc1------------3
 [cmd IMG hall]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd SCR UPD]
 (p) A cold stone hall. Dust drifts in the light from a high window.
 Doors lead north and east.
 \ilmExits: n e\ip
@@ -56,14 +89,20 @@ Doors lead north and east.
 \ilc| \ilyGarden\ilc |
 \ilc1--------3
 [cmd IMG garden]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG coin 132 136]
+[cmd SCR UPD]
 (p) An overgrown garden. A fountain trickles somewhere out of sight.
 \ilgThere is a coin here.\ip
 \ilmExits: w\ip
 > take coin
 You take the coin.
+[cmd IMG garden]
+[cmd SCR UPD]
 > drop candle
 You drop the candle.
+[cmd IMG garden]
+[cmd IMG candle 132 136]
+[cmd SCR UPD]
 [cmd LED 0,0,0]
 [cmd TIMER 1 STOP]
 [event BTN 1 SHORT]
@@ -71,7 +110,8 @@ You drop the candle.
 \ilc| \ilyGarden\ilc |
 \ilc1--------3
 [cmd IMG garden]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG candle 132 136]
+[cmd SCR UPD]
 (p) An overgrown garden. A fountain trickles somewhere out of sight.
 \ilgThere is a candle here.\ip
 \ilmExits: w\ip
@@ -89,7 +129,8 @@ Welcome back.
 \ilc| \ilyGarden\ilc |
 \ilc1--------3
 [cmd IMG garden]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG candle 132 136]
+[cmd SCR UPD]
 (p) An overgrown garden. A fountain trickles somewhere out of sight.
 \ilgThere is a candle here.\ip
 \ilmExits: w\ip
@@ -102,7 +143,8 @@ You carry: coin (gold 10)
 \ilc| \ilyGarden\ilc |
 \ilc1--------3
 [cmd IMG garden]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG candle 132 136]
+[cmd SCR UPD]
 (p) An overgrown garden. A fountain trickles somewhere out of sight.
 \ilgThere is a candle here.\ip
 \ilmExits: w\ip
@@ -117,7 +159,8 @@ log gfx gc
 \ilc| \ilyGarden\ilc |
 \ilc1--------3
 [cmd IMG garden]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG candle 132 136]
+[cmd SCR UPD]
 (p) An overgrown garden. A fountain trickles somewhere out of sight.
 \ilgThere is a candle here.\ip
 \ilmExits: w\ip
@@ -133,7 +176,8 @@ log colour ipn
 \ilc| \ilyGarden\ilc |
 \ilc1--------3
 [cmd IMG garden]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG candle 132 136]
+[cmd SCR UPD]
 (p) An overgrown garden. A fountain trickles somewhere out of sight.
 \ilgThere is a candle here.\ip
 \ilmExits: w\ip
@@ -151,7 +195,8 @@ log esc single
 \ilc| \ilyGarden\ilc |
 \ilc1--------3
 [cmd IMG garden]
-(p) \ilk(no picture: file not found: /images/x.png)
+[cmd IMG candle 132 136]
+[cmd SCR UPD]
 (p) An overgrown garden. A fountain trickles somewhere out of sight.
 \ilgThere is a candle here.\ip
 \ilmExits: w\ip
@@ -160,7 +205,7 @@ log on|off | log colour none|ansi|ipn|ipl | log gfx utf8|ascii|gc | log esc sing
 > log off
 logging off
 > time
-time b0001_000002.310 (uptime), up 2310 ms
+time b0001_000002.360 (uptime), up 2360 ms
 > save
 Saved.
 > load
@@ -170,6 +215,7 @@ I don't understand that. (help)
 > 
 > quit
 [gameStop 0]
+[cmd ROT 0]
 Game saved. Goodbye.
 gameMain returned
 ---- demo_sd/games/demo/tester/slot.sav
@@ -179,57 +225,53 @@ solved 1
 item candle garden
 item coin -
 ---- demo_sd/games/demo/tester/log.txt
-b0001_000001.770 > logging on
-b0001_000001.780 < inv
-b0001_000001.800 > You carry: coin (gold 10)
-b0001_000001.810 > prompt (no new line): 
-b0001_000001.820 < look
-b0001_000001.840 > ,--------.
-b0001_000001.840 > | Garden |
-b0001_000001.840 > `--------'
-b0001_000001.850 > (no picture: file not found: /images/x.png)
-b0001_000001.860 > An overgrown garden. A fountain trickles somewhere out of sight.
-b0001_000001.860 > There is a candle here.
-b0001_000001.860 > Exits: w
-b0001_000001.870 < log colour ipl
-b0001_000001.890 > log colour ipl
-b0001_000001.900 < log gfx gc
-b0001_000001.920 > log gfx gc
-b0001_000001.930 < look
-b0001_000001.950 > \ilc\g7\g-\g-\g-\g-\g-\g-\g-\g-\g9\ip
-b0001_000001.950 > \ilc\g| \ilyGarden\ilc \g|\ip
-b0001_000001.950 > \ilc\g1\g-\g-\g-\g-\g-\g-\g-\g-\g3\ip
-b0001_000001.960 > \ilk(no picture: file not found: /images/x.png)\ip
-b0001_000001.970 > An overgrown garden. A fountain trickles somewhere out of sight.
-b0001_000001.970 > \ilgThere is a candle here.\ip
-b0001_000001.970 > \ilmExits: w\ip
-b0001_000001.980 > raw DEC: \g7\g-\g9
-b0001_000001.990 < log esc double
-b0001_000002.010 > log esc double
-b0001_000002.020 < log colour ipn
-b0001_000002.040 > log colour ipn
-b0001_000002.050 < look
-b0001_000002.070 > \\i96\\g7\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g9\\ip
-b0001_000002.070 > \\i96\\g| \\i93Garden\\i96 \\g|\\ip
-b0001_000002.070 > \\i96\\g1\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g3\\ip
-b0001_000002.080 > \\i90(no picture: file not found: /images/x.png)\\ip
-b0001_000002.090 > An overgrown garden. A fountain trickles somewhere out of sight.
-b0001_000002.090 > \\i92There is a candle here.\\ip
-b0001_000002.090 > \\i95Exits: w\\ip
-b0001_000002.100 < log colour ansi
-b0001_000002.120 > log colour ansi
-b0001_000002.130 < log gfx ascii
-b0001_000002.150 > log gfx ascii
-b0001_000002.160 < log esc single
-b0001_000002.180 > log esc single
-b0001_000002.190 < look
-b0001_000002.210 > ^[[96m,--------.^[[39m^[[49m^[[0m
-b0001_000002.210 > ^[[96m| ^[[93mGarden^[[96m |^[[39m^[[49m^[[0m
-b0001_000002.210 > ^[[96m`--------'^[[39m^[[49m^[[0m
-b0001_000002.220 > ^[[90m(no picture: file not found: /images/x.png)^[[39m^[[49m^[[0m
-b0001_000002.230 > An overgrown garden. A fountain trickles somewhere out of sight.
-b0001_000002.230 > ^[[92mThere is a candle here.^[[39m^[[49m^[[39m^[[49m^[[0m
-b0001_000002.230 > ^[[95mExits: w^[[39m^[[49m^[[39m^[[49m^[[0m
-b0001_000002.240 < log colour red
-b0001_000002.260 > log on|off | log colour none|ansi|ipn|ipl | log gfx utf8|ascii|gc | log esc single|double
-b0001_000002.270 < log off
+b0001_000001.860 > logging on
+b0001_000001.870 < inv
+b0001_000001.890 > You carry: coin (gold 10)
+b0001_000001.900 > prompt (no new line): 
+b0001_000001.910 < look
+b0001_000001.930 > ,--------.
+b0001_000001.930 > | Garden |
+b0001_000001.930 > `--------'
+b0001_000001.940 > An overgrown garden. A fountain trickles somewhere out of sight.
+b0001_000001.940 > There is a candle here.
+b0001_000001.940 > Exits: w
+b0001_000001.950 < log colour ipl
+b0001_000001.970 > log colour ipl
+b0001_000001.980 < log gfx gc
+b0001_000002.000 > log gfx gc
+b0001_000002.010 < look
+b0001_000002.030 > \ilc\g7\g-\g-\g-\g-\g-\g-\g-\g-\g9\ip
+b0001_000002.030 > \ilc\g| \ilyGarden\ilc \g|\ip
+b0001_000002.030 > \ilc\g1\g-\g-\g-\g-\g-\g-\g-\g-\g3\ip
+b0001_000002.040 > An overgrown garden. A fountain trickles somewhere out of sight.
+b0001_000002.040 > \ilgThere is a candle here.\ip
+b0001_000002.040 > \ilmExits: w\ip
+b0001_000002.050 > raw DEC: \g7\g-\g9
+b0001_000002.060 < log esc double
+b0001_000002.080 > log esc double
+b0001_000002.090 < log colour ipn
+b0001_000002.110 > log colour ipn
+b0001_000002.120 < look
+b0001_000002.140 > \\i96\\g7\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g9\\ip
+b0001_000002.140 > \\i96\\g| \\i93Garden\\i96 \\g|\\ip
+b0001_000002.140 > \\i96\\g1\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g-\\g3\\ip
+b0001_000002.150 > An overgrown garden. A fountain trickles somewhere out of sight.
+b0001_000002.150 > \\i92There is a candle here.\\ip
+b0001_000002.150 > \\i95Exits: w\\ip
+b0001_000002.160 < log colour ansi
+b0001_000002.180 > log colour ansi
+b0001_000002.190 < log gfx ascii
+b0001_000002.210 > log gfx ascii
+b0001_000002.220 < log esc single
+b0001_000002.240 > log esc single
+b0001_000002.250 < look
+b0001_000002.270 > ^[[96m,--------.^[[39m^[[49m^[[0m
+b0001_000002.270 > ^[[96m| ^[[93mGarden^[[96m |^[[39m^[[49m^[[0m
+b0001_000002.270 > ^[[96m`--------'^[[39m^[[49m^[[0m
+b0001_000002.280 > An overgrown garden. A fountain trickles somewhere out of sight.
+b0001_000002.280 > ^[[92mThere is a candle here.^[[39m^[[49m^[[39m^[[49m^[[0m
+b0001_000002.280 > ^[[95mExits: w^[[39m^[[49m^[[39m^[[49m^[[0m
+b0001_000002.290 < log colour red
+b0001_000002.310 > log on|off | log colour none|ansi|ipn|ipl | log gfx utf8|ascii|gc | log esc single|double
+b0001_000002.320 < log off

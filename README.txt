@@ -1,7 +1,7 @@
 WAVEDEMO - Waveshare ESP32-S3-LCD-1.47B resource demo
 =====================================================
 
-Firmware 0.8.2, ESP-IDF v6.1. Command UI over BLE, telnet or web.
+Firmware 0.8.9, ESP-IDF v6.1. Command UI over BLE, telnet or web.
 
 
 1. UI
@@ -101,6 +101,20 @@ General
   WAIT ms                       pause 0..60000 ms, 1 ms resolution
                                 (blocks the client's other commands)
   REBOOT                        reply OK, then restart
+  CLOCK                         ts:20261201_143005 epoch:1796135405
+                                time:14;30;05 set:1 date:2026-12-01
+                                (one line, date last; ':' in a value is
+                                sent as ';'). Not set: uptime -
+                                ts:b002A_261005 epoch:94205 time:26;10;05
+                                set:0 date:b002A (hours may pass 23)
+  CLOCK +format                 the same, date in that strftime format,
+                                e.g. CLOCK +%a %b %e %H:%M:%S %Y ->
+                                date:Tue Dec  1 14;30;05 2026
+  CLOCK n                       set the clock: n = local time, seconds
+                                since 1970 (2020..2100); ERR bad time.
+                                A client can send the line <<TIME n>>
+                                instead (any interface and mode, no
+                                reply, not a command)
   MEM                           RAM: internal / PSRAM free, lowest, largest
                                 block; each task's lowest free stack
   PRINT text                    reply text (text rules: section 1)
@@ -256,6 +270,18 @@ Interface
                                 (already on it: only stores)
   UI DEFAULT                    the current interface becomes the boot
                                 default (sys.ui=<name>)
+  UI HINT                       the command box hint as it was set ("" =
+                                none): GET $old = UI HINT ... UI HINT $old
+  UI HINT text                  set it: PRINT rules (quotes, \gX ...),
+                                colour removed; UI HINT "" = none ("command").
+                                The client gets <<HINT text>> (<<HINT>> =
+                                none): the web UI always, another interface
+                                after it sends the line <<HINT ON>> (off:
+                                <<HINT OFF>>; no reply, not a command; on:
+                                the current hint is sent). Never muted by
+                                EVENTS. A script / the game engine keeps
+                                the hint it found and puts it back when it
+                                ends; a new session starts with none.
   (The next interface in the loop: BOOT double press on the Wait screen.)
     Events (to the client):
     <<UI CONNECT fw:0.7.91>>    first message of a new session (firmware
@@ -273,6 +299,8 @@ LED
   LED colour                    RGB LED colour
 
   Colours are one word:
+    0        black (= 0,0,0; LED 0 = off). Only the single digit: 00 or
+             000 are errors
     r,g,b    three decimals 0..255, e.g. 255,128,127
     RRGGBB   six hex digits, either case, e.g. FF807F (a 6-digit word is
              always hex)
@@ -280,7 +308,7 @@ LED
              lightness 0..100 %, e.g. @0,100,50 = red, @27,83,47 = the UI
              orange (converted to the nearest r,g,b)
   Used by LED, CLS, the drawing commands, TINK, TCLS and the NV colour
-  keys. Anything else: "ERR colour must be r,g,b, RRGGBB or @h,s,l".
+  keys. Anything else: "ERR colour must be 0, r,g,b, RRGGBB or @h,s,l".
   The screen shows 16-bit colour (RGB565): each channel is rounded to the
   nearest level (32 for red / blue, 64 for green).
 
@@ -679,7 +707,8 @@ Scripts (SD:/scripts/name.s; language: SCRIPTING.txt, section 9 here)
   BPT [[file:]n | DEL ALL|#n|[file:]n]
                                 breakpoints (kept until reboot)
   VARS / STACK                  (paused) variables / call stack
-  LIST                          no active script: every /scripts/*.s,
+  LIST                          no active script: (engine mode) the RAM
+                                scripts first as "ram size name", then every /scripts/*.s,
                                 then /sys/*.s as /sys/name, as FDIR:
                                 ro|rw size name, then the count (no limit)
   LIST [name [from [to]]]       list a script with line numbers
@@ -696,7 +725,11 @@ Game engine (engine mode; API for engine writers: GAME_API.txt)
                                 ERR already on / no client. From then on
                                 every typed line and every event goes to
                                 the engine, not to the commands.
-                                Demo: GAME START demo [player]
+                                Demo: GAME START demo [player] [reset]
+                                (reset: a new game - the player's
+                                slot.sav and log.txt deleted). Pictures
+                                SD:/images (landscape: it turns the
+                                screen only if needed, back at the end)
   GAME STOP                     end engine mode (the engine saves; 5 s
                                 grace); ERR no engine
   GAME words                    (scripts) a request to the engine; GET $v =
@@ -710,6 +743,11 @@ Game engine (engine mode; API for engine writers: GAME_API.txt)
     interface, else it ends. A UI switch, FILES and REBOOT end it first.
     Demo game: log on|off, log colour none|ansi|ipn|ipl, log gfx
     utf8|ascii|gc, log esc single|double (log.txt format, gameStdout).
+    RAM scripts: the engine can keep scripts parsed in RAM (gameScript /
+    gameScriptFile, GAME_API.txt section 6); in engine mode they are used
+    instead of the card file of that name (also by !!RUN / !!CALL in dev
+    mode), LIST shows them first ("ram  1.2K hello") and messages name
+    them ram:name. The console logs each run: script x: load n ms, run n ms.
     Scripts the engine runs are looked for in SD:/games/game/scripts/
     first; while one runs it owns the typed lines.
 
@@ -785,7 +823,7 @@ Game engine (engine mode; API for engine writers: GAME_API.txt)
   web.hist   50              web UI history entries 10..500
   disk.read  0,255,0         LED colour for USB disk reads
   disk.write 255,0,0         LED colour for USB disk writes
-                             (colour keys: r,g,b, RRGGBB or @h,s,l, kept
+                             (colour keys: 0, r,g,b, RRGGBB or @h,s,l, kept
                              as typed)
   imu.arange 4               accel range 2|4|8|16 g
   imu.arate  224             accel rate 28|56|112|224|448|896 Hz
@@ -832,7 +870,8 @@ at its next use.
   /scripts/             scripts name.s (RUN)
   /games/               game engine data: /games/<game>/ (GAME START game;
                         scripts/ searched first for its scripts). demo/:
-                        world.txt, scripts/riddle.s; per player
+                        world.txt (img / imglit / floor), scripts/riddle.s;
+                        pictures and sprites in /images; per player
                         <player>/slot.sav and log.txt (made by the game)
   /images/              PNG images for IMG (name.png: no spaces,
                         not all digits, unique ignoring case) and text
@@ -868,13 +907,13 @@ Created automatically when first needed: /scrshots/, /sys/, /imu/,
 /scripts/data/ and /sys/data/ (FAPP, FWRITE, VARS SAVE; FDIR / FCAT show
 them).
 
-Timestamp (automatic file names, INFO, $.time): once a browser has set the
-clock (web UI or SD manager page connected) YYYYMMDD_HHMMSS, e.g.
+Timestamp (automatic file names, INFO, $.time): once the clock is set (web
+UI or SD manager page connected, CLOCK n, or a client's <<TIME n>>) YYYYMMDD_HHMMSS, e.g.
 20261113_142530 (the PC's local time); before that bNNNN_hhmmss = boot
 count in hex (NV sys.bootcnt, +1 every boot) and time since boot, e.g.
 b002A_001523 = boot 42, 0 h 15 min 23 s. The clock is lost at every
 reboot. A name already taken gets _1, _2 ... added.
-Each time a browser sets the clock the event <<SYS TIME 20261113_142530
+Each time the clock is set the event <<SYS TIME 20261113_142530
 adj:+3>> is sent (adj = seconds the clock moved; adj:new = it was not
 set; EVENTS SYS 0 hides it; scripts: EVENTS SYS 1 / ON SYS fn).
 
@@ -1191,8 +1230,10 @@ Create /images/ and /www/ yourself (missing = none).
   Examples: the project's sd/ folder (sd/scripts/, sd/sys/).
 
   - PRINT goes to the client; DEBUG to the console.
-    <<SCRIPT name END|STOPPED|ERR ...|PAUSED ...>> tell the client what
-    happened (name = file.fn when only a function runs: UI CALL, the
+    <<SCRIPT name END[|value]|STOPPED|ERR ...|PAUSED ...>>
+    tell the client what (value: RETURN / EXIT value, SCRIPTING.txt)
+    happened (END / STOPPED / ERR only once the script has gone: a RUN or
+    CALL sent on it is accepted. Name = file.fn when only a function runs: UI CALL, the
     system scripts' before / instead / after; EVENTS SCRIPT 0 hides them).
   - UI EVENTS (in the script, default 1) sets what else the client sees:
       3 everything, 2 no command replies / OKs, 1 also no events of the

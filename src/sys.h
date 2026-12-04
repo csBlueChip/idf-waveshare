@@ -40,6 +40,11 @@ bool sysRebootLater(void);
  * uptime hhmmss, e.g. "b002A_001523". */
 void sysTimestamp(char *out, size_t n);
 
+/* Set the clock: t = local time, seconds since 1970 (2020..2100); sends
+ * <<SYS TIME yyyymmdd_hhmmss adj:+n|new>>. NULL = OK, else "bad time".
+ * Used by CLOCK n, <<TIME n>> (ui.c) and POST /time (web.c). Any task. */
+const char *sysClockSet(long long t);
+
 /* Free file name in dir from the timestamp: "<stamp><ext>", or "<stamp>_1<ext>",
  * "_2" ... if taken. Caller holds sdLock() with the card mounted and dir existing.
  * Returns NULL, or an error text. */
@@ -50,6 +55,10 @@ const char *sysTimestampFile(const char *dir, const char *ext, char *out, size_t
  * to *count. NULL, "no SD card" or "out of memory". */
 const char *sysListDir(const char *dir, const char *ext, const char *prefix, bool keepExt,
                        cmdReply_t reply, int *count);
+
+/* One listing line in the same layout: "<attr> <size5> <name>" (attr in
+ * magenta, e.g. "ram" for a RAM script). */
+void sysListEntry(const char *attr, long size, const char *name, cmdReply_t reply);
 
 /* The closing "n file(s)" line. */
 void sysListCount(int n, cmdReply_t reply);

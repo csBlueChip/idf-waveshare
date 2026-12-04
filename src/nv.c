@@ -576,12 +576,12 @@ static const char *nvChkRatio(const char *in, int min, int max, char *out)
 	return NULL;
 }
 
-/* A colour: r,g,b or RRGGBB (cmdParseColour); stored as typed. */
+/* A colour: 0, r,g,b, RRGGBB or @h,s,l (cmdParseColour); stored as typed. */
 static const char *nvChkRgb(const char *in, int min, int max, char *out)
 {
 	uint8_t c[3];
 	if (!cmdParseColour(in, c)) {
-		return "must be r,g,b, RRGGBB or @h,s,l";
+		return "must be 0, r,g,b, RRGGBB or @h,s,l";
 	}
 	snprintf(out, NV_VAL_MAX, "%s", in);		/* kept as typed */
 	return NULL;

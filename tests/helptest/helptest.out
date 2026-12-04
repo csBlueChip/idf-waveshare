@@ -1,6 +1,6 @@
 bad group: 1
 $ HELP
-<ily>SYSTEM <ip>: <ilg>HELP INFO<ip>
+<ily>SYSTEM <ip>: <ilg>CLOCK HELP INFO<ip>
 <ily>CONSOLE <ip>: <ilg>UI<ip>
 <ily>OUTPUT <ip>: <ilg>PRINT<ip>
 <ily>FILE <ip>: <ilg>FCAT<ip>
@@ -28,6 +28,8 @@ $ HELP Sensors
 OK
 $ HELP ui
 <ilg>UI <ilc>BLE|TELNET|WEB|UART|USB|MSC <ilm>DEFAULT<ip> - switch, and make it the boot default
+<ilg>UI <ilc>HINT<ip> - the command box hint, as set ("" = none)
+<ilg>UI <ilc>HINT <ilm>text<ip> - set it (PRINT rules, no colour; "" = none)
 OK
 $ HELP fcat
 <ilg>FCAT <ilm>file [start [count]] [>DEBUG]<ip> - show a data file
@@ -51,3 +53,13 @@ $ LED
 ERR usage: LED colour
 $ MANY
 ERR usage: see HELP MANY
+colour "0": ok 0,0,0
+colour "00": ERR
+colour "000": ERR
+colour "000000": ok 0,0,0
+colour "0,0,0": ok 0,0,0
+colour "@0,0,0": ok 0,0,0
+colour "1": ERR
+colour "0 ": ERR
+colour "FF8000": ok 255,128,0
+colour "255,128,0": ok 255,128,0
